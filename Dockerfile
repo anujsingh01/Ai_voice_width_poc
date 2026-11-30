@@ -5,7 +5,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM node:22-slim
-ENV NODE_ENV=production PORT=3030 HOST=0.0.0.0
+# Settings saved in /admin.html go to the data volume: the server owns it, and it survives redeploys.
+ENV NODE_ENV=production PORT=3030 HOST=0.0.0.0 SETTINGS_FILE=/app/data/settings.env
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./

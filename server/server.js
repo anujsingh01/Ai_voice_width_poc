@@ -47,7 +47,19 @@ const sonnetBudget = () => Number(process.env.SONNET_BUDGET_USD ?? 500);
 const monthlyBudget = () => Number(process.env.MONTHLY_BUDGET_USD ?? 600);
 // Password for /report.html and /admin.html. Without it they only open on this computer.
 const reportToken = () => process.env.REPORT_TOKEN;
-const ENV_FILE = path.join(here, "..", ".env");
+// Where /admin.html saves settings: .env, or SETTINGS_FILE when that is set.
+// In Docker it's a file in the data volume (see Dockerfile), which the server
+// may write and which survives redeploys; the .env mounted from the VM can't
+// be written from inside the container. Its values win over .env at start.
+const ENV_FILE = process.env.SETTINGS_FILE ? path.resolve(process.env.SETTINGS_FILE) : path.join(here, "..", ".env");
+if (process.env.SETTINGS_FILE) {
+  try {
+    for (const line of fs.readFileSync(ENV_FILE, "utf8").split("\n")) {
+      const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=(.*)$/);
+      if (m) process.env[m[1]] = m[2].trim();
+    }
+  } catch {} // nothing saved yet
+}
 // Semrush average monthly visits (India, desktop + mobile, Jan–Oct 2026), so the
 // report can turn the pilot's measured chat share into a monthly forecast.
 const MONTHLY_VISITS = Number(process.env.MONTHLY_VISITS ?? 1665170);
@@ -901,7 +913,7 @@ async function handleSettings(req, res) {
   if (req.method === "GET") return json(200, settingsView());
   try {
     const b = await readJson(req);
-    const changed = saveSettings(ENV_FILE, {
+    const { changed, warning } = saveSettings(ENV_FILE, {
       MODE: b.mode, ANTHROPIC_API_KEY: b.anthropicKey, GOOGLE_TTS_API_KEY: b.googleKey,
       ELEVENLABS_API_KEY: b.elevenKey === "clear" ? null : b.elevenKey, ELEVENLABS_VOICE_ID: b.elevenVoice, ELEVENLABS_MODEL: b.elevenModel,
       SONNET_BUDGET_USD: b.sonnetBudget, MONTHLY_BUDGET_USD: b.monthlyBudget, REPORT_TOKEN: b.password,
@@ -910,7 +922,7 @@ async function handleSettings(req, res) {
       FREE_QUESTIONS: b.freeQuestions, VERIFIED_DAILY: b.verifiedDaily,
     });
     if (changed.length) console.log(`Settings changed: ${changed.join(", ")}`);
-    json(200, settingsView());
+    json(200, { ...settingsView(), warning });
   } catch (err) {
     json(400, { error: err.message });
   }

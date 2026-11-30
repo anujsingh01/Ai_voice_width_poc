@@ -125,7 +125,7 @@
       var h = { "Content-Type": "application/json" };
       if (token) h.Authorization = "Bearer " + token;
       return fetch(url, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined })
-        .then(function (r) { return r.json().then(function (j) { if (r.status === 401) { askPassword(j.error); throw new Error(j.error); } if (!r.ok) throw new Error(j.error || "Failed"); return j; }); });
+        .then(function (r) { return r.json().catch(function () { throw new Error("The server answered " + r.status + " without saying why. Please try again; if it keeps happening, tell your developer."); }).then(function (j) { if (r.status === 401) { askPassword(j.error); throw new Error(j.error); } if (!r.ok) throw new Error(j.error || "Failed"); return j; }); });
     }
     function askPassword(why) {
       var p = prompt((why || "Password needed") + "\n\nPassword:");
@@ -206,7 +206,9 @@
       var newPw = body.password;
       call("POST", "/api/settings", body).then(function (s) {
         if (newPw) { token = newPw; try { sessionStorage.setItem("report-token", newPw); } catch (e) {} }
-        show(s); say("Saved. The assistant is using the new settings now.", true);
+        show(s);
+        if (s.warning) say(s.warning, false);
+        else say("Saved. The assistant is using the new settings now.", true);
       }).catch(function (e) { say(e.message, false); });
     };
     document.querySelectorAll("[data-test]").forEach(function (b) {

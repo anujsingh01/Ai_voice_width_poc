@@ -23,19 +23,40 @@ const FIELDS = {
   VERIFIED_DAILY: /^\d{1,4}$/,
 };
 const SECRET = new Set(["ANTHROPIC_API_KEY", "GOOGLE_TTS_API_KEY", "ELEVENLABS_API_KEY", "WHATSAPP_TOKEN", "REPORT_TOKEN"]);
+// Keys copied from a website often bring a space, a line break, quotes or an
+// invisible character along; none of these is ever part of a key.
+const KEYS = new Set(["ANTHROPIC_API_KEY", "GOOGLE_TTS_API_KEY", "ELEVENLABS_API_KEY", "WHATSAPP_TOKEN"]);
+const clean = (k, v) => (KEYS.has(k) ? String(v).replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, "") : String(v).trim());
+// What to tell the person when a value doesn't fit.
+const WHAT = {
+  ANTHROPIC_API_KEY: "The Anthropic key doesn't look right. Copy it again from console.anthropic.com → API keys; it starts with sk-ant-.",
+  GOOGLE_TTS_API_KEY: "The Google key doesn't look right. Copy it again from the Google Cloud console; it starts with AIza.",
+  ELEVENLABS_API_KEY: "The ElevenLabs key doesn't look right. Copy it again from elevenlabs.io → Developers → API keys; it starts with sk_.",
+  ELEVENLABS_VOICE_ID: "The ElevenLabs voice doesn't look right. Press Test next to the key and pick a voice from the list.",
+  WHATSAPP_TOKEN: "The WhatsApp access token doesn't look right. Copy it again from Meta Business → WhatsApp → API setup.",
+  WHATSAPP_PHONE_ID: "The WhatsApp phone number ID should be digits only (from Meta Business → WhatsApp → API setup).",
+  REPORT_TOKEN: "The password needs at least 8 characters and no spaces.",
+  SONNET_BUDGET_USD: "The Sonnet budget should be a number of dollars, like 500.",
+  MONTHLY_BUDGET_USD: "The hard limit should be a number of dollars, like 600.",
+};
 
 export const mask = (v) => (v ? `••••${v.slice(-4)}` : null);
 
 // Updates process.env and .env. A value of "" leaves a field as it is; null clears it.
+// Returns { changed, warning }: warning when .env couldn't be written, so the
+// settings apply now but won't survive a restart.
 export function saveSettings(file, updates) {
   const changes = {};
   for (const [k, v] of Object.entries(updates)) {
-    if (!(k in FIELDS) || v === "" || v === undefined) continue;
-    if (v !== null && !FIELDS[k].test(String(v).trim())) throw new Error(`${k} doesn't look right`);
-    changes[k] = v === null ? null : String(v).trim();
+    if (!(k in FIELDS) || v === undefined || v === "") continue;
+    const value = v === null ? null : clean(k, v);
+    if (value === "") continue;
+    if (value !== null && !FIELDS[k].test(value)) throw new Error(WHAT[k] ?? `${k} doesn't look right.`);
+    changes[k] = value;
   }
-  if (!Object.keys(changes).length) return [];
-  const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n") : [];
+  if (!Object.keys(changes).length) return { changed: [], warning: "" };
+  let lines = [];
+  try { if (fs.existsSync(file)) lines = fs.readFileSync(file, "utf8").split("\n"); } catch {} // unreadable: the write below reports it
   const seen = new Set();
   const out = lines.flatMap((line) => {
     const k = line.match(/^\s*([A-Z_]+)\s*=/)?.[1];
@@ -44,10 +65,16 @@ export function saveSettings(file, updates) {
     return changes[k] === null ? [] : [`${k}=${changes[k]}`];
   });
   for (const [k, v] of Object.entries(changes)) if (!seen.has(k) && v !== null) out.push(`${k}=${v}`);
-  fs.writeFileSync(file, out.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
+  let warning = "";
+  try {
+    fs.writeFileSync(file, out.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
+  } catch (err) {
+    console.error(`Could not write ${file}: ${err.message}`);
+    warning = `Saved for now, but this server can't write its settings file (${err.code ?? err.message}), so the change will be lost when it restarts. Ask whoever runs the server to make that file writable.`;
+  }
   for (const [k, v] of Object.entries(changes)) {
     if (v === null) delete process.env[k];
     else process.env[k] = v;
   }
-  return Object.keys(changes).map((k) => (SECRET.has(k) ? `${k} (${changes[k] ? mask(changes[k]) : "cleared"})` : `${k}=${changes[k]}`));
+  return { changed: Object.keys(changes).map((k) => (SECRET.has(k) ? `${k} (${changes[k] ? mask(changes[k]) : "cleared"})` : `${k}=${changes[k]}`)), warning };
 }
