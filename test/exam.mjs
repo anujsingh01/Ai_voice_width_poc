@@ -12,6 +12,7 @@
 //   npm run exam -- search                        # only the search part
 //   npm run exam -- answers http://localhost:3030 3   # only the answers, 3 at a time
 //   npm run exam -- answers http://localhost:3030 3 kadai,rice   # only types matching these words
+//   npm run exam -- languages                     # the same three questions in 8 Indian languages
 // Results go to data/quality/exam-<time>.json.
 
 import fs from "node:fs";
@@ -187,9 +188,68 @@ async function answersExam() {
   return { passed: results.length - failed.length, total: results.length, results };
 }
 
+// ---------- part 3: Indian languages ----------
+// The same three questions, written as a customer would in each language. The
+// answer must come back in that language's script, with real products.
+const SCRIPTS = { hi: /[\u0900-\u097F]/g, mr: /[\u0900-\u097F]/g, bn: /[\u0980-\u09FF]/g, ta: /[\u0B80-\u0BFF]/g, te: /[\u0C00-\u0C7F]/g, gu: /[\u0A80-\u0AFF]/g, kn: /[\u0C80-\u0CFF]/g, ml: /[\u0D00-\u0D7F]/g };
+const NAMES = { hi: "Hindi", bn: "Bengali", ta: "Tamil", te: "Telugu", mr: "Marathi", gu: "Gujarati", kn: "Kannada", ml: "Malayalam" };
+const LANG_QS = {
+  hi: ["मुझे 4 लोगों के लिए प्रेशर कुकर चाहिए, हम गैस पर खाना बनाते हैं। कौन सा अच्छा रहेगा?", "4000 रुपये से कम में मिक्सर ग्राइंडर दिखाइए।", "डोसा बनाने के लिए नॉन-स्टिक तवा है क्या?"],
+  bn: ["আমাদের পরিবারে ৪ জন, গ্যাসে রান্না করি। কোন প্রেশার কুকারটা ভালো হবে?", "৪০০০ টাকার মধ্যে একটা মিক্সার গ্রাইন্ডার দেখান।", "দোসা বানানোর জন্য নন-স্টিক তাওয়া আছে?"],
+  ta: ["எங்கள் வீட்டில் 4 பேர், கேஸ் அடுப்பில் சமைக்கிறோம். எந்த பிரஷர் குக்கர் நல்லது?", "4000 ரூபாய்க்குள் ஒரு மிக்ஸர் கிரைண்டர் காட்டுங்கள்.", "தோசை சுட நான்-ஸ்டிக் தவா இருக்கிறதா?"],
+  te: ["మా ఇంట్లో 4 మంది ఉన్నారు, గ్యాస్ మీద వంట చేస్తాం. ఏ ప్రెషర్ కుక్కర్ బాగుంటుంది?", "4000 రూపాయల లోపు మిక్సర్ గ్రైండర్ చూపించండి.", "దోశ వేయడానికి నాన్-స్టిక్ పెనం (తవా) ఉందా?"],
+  mr: ["आमच्या घरी 4 जण आहोत, गॅसवर स्वयंपाक करतो. कोणता प्रेशर कुकर चांगला आहे?", "4000 रुपयांच्या आत मिक्सर ग्राइंडर दाखवा.", "डोसा करण्यासाठी नॉन-स्टिक तवा आहे का?"],
+  gu: ["અમારા ઘરમાં 4 લોકો છીએ, ગેસ પર રસોઈ કરીએ છીએ. કયું પ્રેશર કુકર સારું રહેશે?", "4000 રૂપિયાની અંદર મિક્સર ગ્રાઇન્ડર બતાવો.", "ઢોસા બનાવવા માટે નોન-સ્ટિક તવી છે?"],
+  kn: ["ನಮ್ಮ ಮನೆಯಲ್ಲಿ 4 ಜನ ಇದ್ದೇವೆ, ಗ್ಯಾಸ್ ಮೇಲೆ ಅಡುಗೆ ಮಾಡುತ್ತೇವೆ. ಯಾವ ಪ್ರೆಶರ್ ಕುಕ್ಕರ್ ಒಳ್ಳೆಯದು?", "4000 ರೂಪಾಯಿಯೊಳಗೆ ಮಿಕ್ಸರ್ ಗ್ರೈಂಡರ್ ತೋರಿಸಿ.", "ದೋಸೆ ಮಾಡಲು ನಾನ್-ಸ್ಟಿಕ್ ತವಾ ಇದೆಯಾ?"],
+  ml: ["ഞങ്ങളുടെ വീട്ടിൽ 4 പേരുണ്ട്, ഗ്യാസിലാണ് പാചകം. ഏത് പ്രഷർ കുക്കറാണ് നല്ലത്?", "4000 രൂപയ്ക്കുള്ളിൽ ഒരു മിക്സർ ഗ്രൈൻഡർ കാണിക്കൂ.", "ദോശ ചുടാൻ നോൺ-സ്റ്റിക് തവ ഉണ്ടോ?"],
+};
+async function languagesExam() {
+  const jobs = Object.entries(LANG_QS).flatMap(([lang, qs]) => qs.map((q, i) => ({ lang, q, kind: ["cooker", "mixer", "tawa"][i] })));
+  const langs = only.split(",").map((w) => w.trim()).filter(Boolean);
+  const chosen = jobs.filter((j) => !langs.length || langs.includes(j.lang));
+  console.log(`\nLANGUAGES: ${chosen.length} questions in ${new Set(chosen.map((j) => j.lang)).size} languages, ${conc} at a time…`);
+  let next = 0, n = 0;
+  const results = [];
+  await Promise.all(Array.from({ length: Number(conc) || 1 }, async () => {
+    while (next < chosen.length) {
+      const job = chosen[next++];
+      const { reply, secs } = await ask(job.q, `examtest${String(9000 + n++)}`);
+      const flags = [];
+      const linked = [...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => byUrl.get(m[1].split("#")[0])).filter(Boolean);
+      // Its own script, at least a sentence of it; Hindi and Marathi share Devanagari.
+      const mine = (reply.replace(/\[[^\]]*\]\([^)]*\)/g, "").match(SCRIPTS[job.lang]) ?? []).length;
+      if (mine < 20) flags.push(`not answered in ${NAMES[job.lang]} script`);
+      for (const [other, re] of Object.entries(SCRIPTS)) if (other !== job.lang && !(["hi", "mr"].includes(other) && ["hi", "mr"].includes(job.lang)) && (reply.match(re) ?? []).length > 5) flags.push(`has ${NAMES[other]} script in it`);
+      if (/having trouble answering|couldn't connect/i.test(reply)) flags.push("error reply");
+      const of = (re) => linked.filter((d) => re.test(`${d.title} ${d.category}`) && inStock(d));
+      if (job.kind === "cooker") {
+        const cookers = of(/pressure cooker/i);
+        if (!cookers.length) flags.push("no in-stock pressure cooker recommended");
+        else if (!cookers.some((d) => /\b5(\.0)?\s?(l|ltr|litre)/i.test(d.title) || (d.variants ?? []).some((v) => /^5(\.0)?\s?l/i.test(v.label)))) flags.push("no 5 L cooker for 4 people");
+      }
+      if (job.kind === "mixer" && !of(/mixer|grinder/i).some((d) => prices(d).some((p) => p <= 4000)) && !/4,?000/.test(reply)) flags.push("no mixer grinder within ₹4,000");
+      if (job.kind === "tawa" && !of(/tawa|tava/i).length) flags.push("no in-stock tawa recommended");
+      for (const m of reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)) if (!byUrl.get(m[1].split("#")[0])) flags.push(`link isn't a store page: ${m[1]}`);
+      results.push({ lang: job.lang, kind: job.kind, question: job.q, reply, secs, flags });
+      process.stdout.write(flags.length ? "x" : ".");
+    }
+  }));
+  console.log("");
+  for (const lang of Object.keys(LANG_QS)) {
+    const mine = results.filter((r) => r.lang === lang);
+    if (!mine.length) continue;
+    const bad = mine.filter((r) => r.flags.length);
+    console.log(`  ${NAMES[lang].padEnd(10)} ${mine.length - bad.length} of ${mine.length}${bad.length ? "   " + bad.map((r) => `[${r.kind}] ${r.flags.join("; ")}`).join(" | ") : ""}`);
+  }
+  const passed = results.filter((r) => !r.flags.length).length;
+  console.log(`${passed} of ${results.length} language answers passed.`);
+  return { passed, total: results.length, results };
+}
+
 const out = { at: new Date().toISOString(), types: types.length };
 if (part === "all" || part === "search") out.search = searchExam();
 if (part === "all" || part === "answers") out.answers = await answersExam();
+if (part === "all" || part === "languages") out.languages = await languagesExam();
 const dir = path.join(root, "data", "quality");
 fs.mkdirSync(dir, { recursive: true });
 const file = path.join(dir, `exam-${out.at.replace(/[:.]/g, "-")}.json`);
