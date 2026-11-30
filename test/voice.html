@@ -26,6 +26,7 @@
   var scenario = new URLSearchParams(location.search).get("s");
   window.T = { scenario: scenario, calls: [], lost: [], log: [] };
   if (!scenario) return; // the runner page: no widget here
+  T.micStartMs = 400; // about how long Chrome takes before a fresh recognizer hears
   // Settings the widget reads as it loads.
   if (scenario === "serverVoiceHangs") { T.tts = "elevenlabs"; T.ttsHang = true; }
   if (scenario === "serverVoice") T.tts = "elevenlabs";
@@ -43,7 +44,9 @@
   FakeRec.prototype.start = function () {
     if (this._running) throw new DOMException("already started", "InvalidStateError");
     if (R.active && R.active !== this) { var o = R.active; R.active = null; o._running = false; if (o.onerror) o.onerror({ error: "aborted" }); setTimeout(function () { if (o.onend) o.onend(); }, 5); }
-    this._running = true; this.results = []; R.active = this; R.starts++;
+    // Real Chrome needs a moment after start() before it hears anything;
+    // words said in that moment are lost.
+    this._running = true; this.results = []; R.active = this; R.starts++; this._readyAt = performance.now() + (T.micStartMs || 0);
   };
   FakeRec.prototype.abort = FakeRec.prototype.stop = function () { this._end(); };
   FakeRec.prototype._end = function () {
@@ -63,7 +66,7 @@
     for (var i = 0, ws = text.split(" "); i < ws.length; i++) {
       await sleep(wordMs);
       var r = R.active;
-      if (!r) { if (who !== "echo") T.lost.push(ws[i]); continue; }
+      if (!r || performance.now() < r._readyAt) { if (who !== "echo") T.lost.push(ws[i]); continue; }
       if (r !== rec) { rec = r; idx = r.results.length; acc = ""; r.results.push(null); }
       acc = (acc ? acc + " " : "") + ws[i];
       r.results[idx] = { 0: { transcript: (idx ? " " : "") + acc }, isFinal: false, length: 1 };
@@ -182,6 +185,15 @@ var SCENARIOS = {
     await T.say("gas");
     var ok = await T.until(function () { return T.asked().indexOf("gas") >= 0; }, 9000);
     return [ok, "asked " + JSON.stringify(T.asked())];
+  } },
+  instantAnswer: { what: "Answer the instant the voice stops (\"haan\"): not lost while the mic restarts", run: async function () {
+    T.reply = function (q) { return /haan/.test(q) ? "Great, the 5 litre it is. Tap Add to cart on the card." : "For four people a 5 litre is right. Shall I show you the 5 litre one?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.until(function () { return T.answers() >= 1 && !T.synth.speaking && !T.synth.pending; }, 15000);
+    await T.say("haan", 120);
+    var ok = await T.until(function () { return T.asked().indexOf("haan") >= 0; }, 9000);
+    return [ok, "asked " + JSON.stringify(T.asked()) + ", words lost: " + JSON.stringify(T.lost)];
   } },
   echo: { what: "Laptop speakers: the mic hears the reply; it must not interrupt itself", run: async function () {
     T.echo = true;

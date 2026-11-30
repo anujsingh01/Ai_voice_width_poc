@@ -1094,8 +1094,24 @@
   }
   function startBarge() {
     if (!canListen || !voiceMode || barge) return;
-    var b = { triggered: false, from: 0, text: "", rec: null, ender: null };
+    // open: the reply has ended and this same mic now takes the customer's
+    // turn (handOver), so there's no restart gap in which a quick "haan" is lost.
+    var b = { triggered: false, open: false, from: 0, text: "", rec: null, ender: null, idle: null };
     barge = b;
+    b.handOver = function () {
+      b.open = true;
+      listening = { barge: b, finish: function () { if (b.ender && b.text) return b.ender.finishNow(); stopBarge(); setVoiceMode(false); }, cancel: stopBarge };
+      micBtn.classList.add("live");
+      setStatus("Listening… take your time");
+      setMood("listen");
+      // Nothing said for a whole minute: put the mic away, and say so.
+      b.idle = setTimeout(function () {
+        if (barge !== b || b.triggered) return;
+        stopBarge();
+        setVoiceMode(false);
+        setStatus("The mic went to sleep after a quiet minute. Tap it to talk again.");
+      }, 60000);
+    };
     function commit(said, ready) {
       if (barge !== b) return;
       stopBarge();
@@ -1120,16 +1136,21 @@
         if (!b.triggered) {
           // Judge the newest piece only; older pieces were the assistant's echo.
           var latest = e.results[e.results.length - 1][0].transcript;
-          if (!isCustomer(latest, current ? current.text() : "")) return;
+          if (b.open) {
+            // Their turn: everything is them, except a run of the reply's own
+            // words heard just after the voice stopped.
+            if (echoOf && Date.now() < echoOf.until && isEchoRun(latest, echoOf.text)) return;
+          } else if (!isCustomer(latest, current ? current.text() : "")) return;
           b.triggered = true;
+          clearTimeout(b.idle);
           b.from = e.results.length - 1;
           // Talking again before the reply is spoken, or right after their turn
           // was sent, means they hadn't finished: it was cut off, not interrupted.
-          var cutOff = !!(lastTurn && current && current.canTakeBack());
+          var cutOff = !b.open && !!(lastTurn && current && current.canTakeBack());
           if (cutOff) { learnPause(pauseWait + 500); learnCheck(checkDelay + 300); } // wait longer for this customer next time
           b.ender = turnEnder(cutOff ? lastTurn.text : "", commit);
           if (current) current.stop(cutOff);
-          stopSpeaking();
+          if (!b.open) stopSpeaking();
           micBtn.classList.add("live");
           setStatus("Listening… go ahead");
         }
@@ -1156,6 +1177,8 @@
     var b = barge;
     barge = null;
     if (!b) return;
+    clearTimeout(b.idle);
+    if (listening && listening.barge === b) listening = null;
     if (b.ender) b.ender.cancel();
     if (b.rec) { b.rec.onend = b.rec.onresult = b.rec.onerror = null; try { b.rec.abort(); } catch (e) {} }
   }
@@ -1524,7 +1547,8 @@
         echoOf = { text: me.text(), until: Date.now() + 2500 };
         setStatus("");
         setMood("");
-        if (voiceMode) listen();
+        // The mic that listened for interruptions carries straight on as their turn.
+        if (voiceMode) { if (barge && !barge.triggered) barge.handOver(); else listen(); }
       }
     }
 
