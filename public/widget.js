@@ -1244,6 +1244,7 @@
   // listening instead (listenPhone): the browser's recognizer there is
   // unreliable or won't share the microphone with a recording.
   var sttOn = false;
+  var heardLang = ""; // the language Whisper last heard ("tamil"), sent with voice turns
   var MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   // Whisper-only listening: on phones, without a recognizer, or when chosen for
   // testing (localStorage "prestige-listen" = "whisper" or "chrome").
@@ -1312,7 +1313,7 @@
     var timer = ac && setTimeout(function () { ac.abort(); }, 6000);
     return fetch(cfg.server + "/api/stt", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: clip, signal: ac ? ac.signal : undefined })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) { clearTimeout(timer); return j && j.text ? j.text : null; })
+      .then(function (j) { clearTimeout(timer); if (j && j.language) heardLang = j.language; return j && j.text ? j.text : null; })
       .catch(function () { clearTimeout(timer); return null; });
   }
   // What Whisper sometimes "hears" in silence or noise.
@@ -1474,7 +1475,7 @@
     p.ready = fetch(cfg.server + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), turnCheck: true }),
+      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, turnCheck: true }),
       signal: p.aborter ? p.aborter.signal : undefined,
     }).then(async function (res) {
       if (!res.ok || !res.body) return "error";
@@ -1830,7 +1831,7 @@
         var res = await fetch(cfg.server + "/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl() }),
+          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined }),
           signal: aborter ? aborter.signal : undefined,
         });
         if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; }

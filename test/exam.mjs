@@ -13,6 +13,7 @@
 //   npm run exam -- answers http://localhost:3030 3   # only the answers, 3 at a time
 //   npm run exam -- answers http://localhost:3030 3 kadai,rice   # only types matching these words
 //   npm run exam -- languages                     # the same three questions in 8 Indian languages
+//   npm run exam -- everything                    # every product type, asked in each of the 8 languages
 // Results go to data/quality/exam-<time>.json.
 
 import fs from "node:fs";
@@ -246,10 +247,51 @@ async function languagesExam() {
   return { passed, total: results.length, results };
 }
 
+// ---------- part 4: every product type in every language ----------
+// "I want to buy a {product}, which is good?" the way people ask: the product's
+// name in English, the rest in their language.
+const ASK_IN = {
+  hi: "मुझे एक {p} खरीदना है, कौन सा अच्छा रहेगा?", bn: "আমি একটা {p} কিনতে চাই, কোনটা ভালো হবে?",
+  ta: "நான் ஒரு {p} வாங்க விரும்புகிறேன், எது நல்லது?", te: "నేను ఒక {p} కొనాలనుకుంటున్నాను, ఏది బాగుంటుంది?",
+  mr: "मला एक {p} घ्यायचा आहे, कोणता चांगला आहे?", gu: "મારે એક {p} ખરીદવું છે, કયું સારું રહેશે?",
+  kn: "ನಾನು ಒಂದು {p} ಕೊಳ್ಳಬೇಕು, ಯಾವುದು ಒಳ್ಳೆಯದು?", ml: "എനിക്ക് ഒരു {p} വാങ്ങണം, ഏതാണ് നല്ലത്?",
+};
+async function everythingExam() {
+  const langs = only.split(",").map((w) => w.trim()).filter(Boolean);
+  const jobs = types.flatMap((t) => Object.entries(ASK_IN).filter(([l]) => !langs.length || langs.includes(l)).map(([lang, tpl]) => ({ t, lang, q: tpl.replace("{p}", t.phrase.replace(/\s*\(.*\)/, "")) })));
+  console.log(`\nEVERYTHING: ${jobs.length} questions (${types.length} product types × ${new Set(jobs.map((j) => j.lang)).size} languages), ${conc} at a time…`);
+  let next = 0, n = 0;
+  const results = [];
+  await Promise.all(Array.from({ length: Number(conc) || 1 }, async () => {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      let reply = "", secs = 0;
+      try { ({ reply, secs } = await ask(job.q, `examtest${String(20000 + n++)}`)); } catch (e) { reply = `(request failed: ${e.message})`; }
+      const flags = check(job.t, { kind: "suggest", lang: "x" }, reply).filter((f) => !/Malayalam/.test(f));
+      const mine = (reply.replace(/\[[^\]]*\]\([^)]*\)/g, "").match(SCRIPTS[job.lang]) ?? []).length;
+      if (mine < 20) flags.push(`not answered in ${NAMES[job.lang]} script`);
+      for (const [other, re] of Object.entries(SCRIPTS)) if (other !== job.lang && !(["hi", "mr"].includes(other) && ["hi", "mr"].includes(job.lang)) && (reply.match(re) ?? []).length > 5) flags.push(`has ${NAMES[other]} script in it`);
+      results.push({ type: job.t.cat, phrase: job.t.phrase, lang: job.lang, question: job.q, reply, secs, flags });
+      process.stdout.write(flags.length ? "x" : ".");
+    }
+  }));
+  console.log("");
+  for (const lang of Object.keys(ASK_IN)) {
+    const mine = results.filter((r) => r.lang === lang);
+    if (!mine.length) continue;
+    const bad = mine.filter((r) => r.flags.length);
+    console.log(`  ${NAMES[lang].padEnd(10)} ${mine.length - bad.length} of ${mine.length}${bad.length ? "   " + bad.map((r) => `${r.phrase}: ${r.flags.join("; ")}`).join(" | ") : ""}`);
+  }
+  const passed = results.filter((r) => !r.flags.length).length;
+  console.log(`${passed} of ${results.length} passed.`);
+  return { passed, total: results.length, results };
+}
+
 const out = { at: new Date().toISOString(), types: types.length };
 if (part === "all" || part === "search") out.search = searchExam();
 if (part === "all" || part === "answers") out.answers = await answersExam();
 if (part === "all" || part === "languages") out.languages = await languagesExam();
+if (part === "everything") out.everything = await everythingExam();
 const dir = path.join(root, "data", "quality");
 fs.mkdirSync(dir, { recursive: true });
 const file = path.join(dir, `exam-${out.at.replace(/[:.]/g, "-")}.json`);

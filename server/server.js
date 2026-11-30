@@ -97,6 +97,10 @@ function api() {
 const CLI = process.env.CLAUDE_CLI ?? "claude";
 const CLI_MODEL = process.env.CLAUDE_CLI_MODEL ?? "sonnet";
 const CLI_FAST_MODEL = process.env.CLAUDE_CLI_FAST_MODEL ?? "haiku";
+// Demo mode must use the Claude app's own sign-in, never the API key saved
+// for Live mode: with ANTHROPIC_API_KEY in its environment the Claude app
+// bills that key instead of the signed-in account.
+const CLI_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)$/.test(k)));
 
 const SYSTEM = `You are ${ASSISTANT_NAME}, the in-store salesperson on the TTK Prestige online store (shop.ttkprestige.com). You sell Prestige kitchen products: pressure cookers, cookware, gas stoves, induction cooktops, mixer grinders and other appliances.
 
@@ -145,7 +149,7 @@ Store terms you may use when they're ready to buy, exactly as the store's own pa
 The store's product categories (product count): ${categoryList(index)}`;
 
 const VOICE_NOTE =
-  "The customer is talking with you by voice, like a phone call, and your reply is read aloud. Talk the way people actually talk on a call: short turns of 1-2 sentences, natural and warm, then let them speak - don't read out a paragraph. If there's more to say, say the most useful part and offer the rest ('want the details?'). No markdown, lists, links, URLs, emojis or symbols. Write sizes and prices as digits, like '5 litre' and '2,030 rupees': the voice reads digits correctly in English and Hindi, while spelled-out Hinglish numbers come out garbled. You can mention they'll see the product in the chat.";
+  "The customer is talking with you by voice, like a phone call, and your reply is read aloud. Talk the way people actually talk on a call: short turns of 1-2 sentences, natural and warm, then let them speak - don't read out a paragraph. If there's more to say, say the most useful part and offer the rest ('want the details?'). No markdown, lists, links, URLs, emojis or symbols. Write sizes and prices as digits, like '5 litre' and '2,030 rupees': the voice reads digits correctly in English and Hindi, while spelled-out Hinglish numbers come out garbled. You can mention they'll see the product in the chat. Say product names in English letters exactly as the store writes them (\"Prestige Nakshatra Plus\"), even in a Hindi or Tamil reply, so the product's card appears.";
 
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
@@ -231,6 +235,9 @@ async function handleChat(req, res) {
   }
   // The product page the customer has open, so "does this work on induction?"
   // is about that product. Only real store product pages count.
+  // The language Whisper heard (voice turns): a rough transcript of Tamil can
+  // look like Hinglish, so the answer is told which language it is.
+  const spoken = typeof body.spoken === "string" && /^[a-z ]{2,20}$/i.test(body.spoken) && !/^english$/i.test(body.spoken) ? body.spoken.toLowerCase() : "";
   const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
   if (page?.kind === "product") last.content = `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)\n${last.content}`;
 
@@ -298,7 +305,7 @@ async function handleChat(req, res) {
   // shopper and what a good salesperson does at this step of the sale.
   const style = styleFor(visitor);
   const note = style === "engine" ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
-  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${qKey}`;
+  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${spoken}|${qKey}`;
   const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note);
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
@@ -327,6 +334,7 @@ async function handleChat(req, res) {
     content: [
       { type: "text", text: `<store_search_results>\n${found || "(No searches were needed for this message.)"}\n</store_search_results>` },
       ...(note ? [{ type: "text", text: note }] : []),
+      ...(spoken ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
       { type: "text", text: last.content },
     ],
@@ -513,7 +521,10 @@ function cardTrailer(reply, docs) {
   }
   // Two pages with the same short name: keep the one that was linked or ranked first.
   const byKey = new Map();
-  for (const f of found) if (!byKey.has(f.key) || (f.linked && !byKey.get(f.key).linked)) byKey.set(f.key, f);
+  // Same model in other sizes (one page each): the size the reply names wins.
+  const sizeHit = (d) => [...d.title.matchAll(/(\d+(?:\.\d+)?)\s*(?:l|ltr|litres?)\b/gi)].some((m) => sizeSaid(reply, `${m[1]} L`));
+  const better = (a, b) => (a.linked !== b.linked ? a.linked : sizeHit(a.d) && !sizeHit(b.d));
+  for (const f of found) if (!byKey.has(f.key) || better(f, byKey.get(f.key))) byKey.set(f.key, f);
   const cards = [...byKey.values()]
     .sort((a, b) => a.at - b.at)
     .slice(0, 3)
@@ -539,10 +550,14 @@ function cardTrailer(reply, docs) {
 // Whether the reply names this size ("5 L", "5 litre", "28 cm"), so the card
 // opens on the size the assistant recommended.
 const UNITS = { l: "l|ltr|litres?|liters?", ltr: "l|ltr|litres?|liters?", litre: "l|ltr|litres?|liters?", litres: "l|ltr|litres?|liters?", cm: "cm", mm: "mm", w: "w|watts?" };
+// "litre" in the eight Indian languages, for voice replies in their own script.
+const LITRE = "लीटर|लिटर|লিটার|லிட்டர்|లీటర్|લીટર|ಲೀಟರ್|ലിറ്റർ";
 function sizeSaid(reply, label) {
   const m = String(label).match(/(\d+(?:\.\d+)?)\s*(l|ltr|litres?|cm|mm|w)\b/i);
   if (!m) return reply.toLowerCase().includes(String(label).toLowerCase());
-  return new RegExp(`(^|[^\\d.])${m[1].replace(".", "\\.")}\\s?(${UNITS[m[2].toLowerCase()] ?? m[2]})\\b`, "i").test(reply);
+  const n = m[1].replace(".", "\\.");
+  if (new RegExp(`(^|[^\\d.])${n}\\s?(${UNITS[m[2].toLowerCase()] ?? m[2]})\\b`, "i").test(reply)) return true;
+  return /^l/i.test(m[2]) && new RegExp(`(^|[^\\d.])${n}\\s?(${LITRE})`).test(reply);
 }
 
 // Same conversation, answered by the local Claude Code CLI (no API key needed).
@@ -612,7 +627,7 @@ function startPlannerCli() {
       "--system-prompt", PLANNER,
       "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
     ],
-    { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"] },
+    { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], env: CLI_ENV },
   );
 }
 function takePlanner() {
@@ -636,7 +651,7 @@ function startCli(model, voice) {
       "--mcp-config", JSON.stringify({ mcpServers: { store: { command: process.execPath, args: [path.join(here, "mcp.js")] } } }),
       "--strict-mcp-config", "--allowedTools", TOOLS.map((t) => `mcp__store__${t.name}`).join(","),
     ],
-    { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"] },
+    { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], env: CLI_ENV },
   );
 }
 function takeCli(model, voice) {

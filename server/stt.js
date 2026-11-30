@@ -18,7 +18,9 @@ import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 
 // Words Whisper should expect, so "Svachh" isn't written "swatch".
-const PROMPT = "Prestige, TTK Prestige, pressure cooker, Svachh, Nakshatra, Popular Plus, Deluxe Alpha, kadai, tawa, dosa tawa, mixer grinder, induction cooktop, gas stove, chimney, OTG, air fryer, litre, rupees. Mujhe 5 litre cooker chahiye, kitne ka hai?";
+// Only product words: an example sentence in one language (Hinglish) made
+// Whisper write every language in English letters, so Tamil lost its script.
+const PROMPT = "Prestige, TTK Prestige, pressure cooker, Svachh, Nakshatra, Popular Plus, Deluxe Alpha, kadai, tawa, dosa tawa, mixer grinder, induction cooktop, gas stove, chimney, OTG, air fryer, litre, rupees.";
 
 export function startWhisper(root) {
   if (process.env.WHISPER === "off") return null;
