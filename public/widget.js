@@ -979,7 +979,8 @@
   var serverTts = false;
   fetch(cfg.server + "/api/health")
     .then(function (r) { return r.json(); })
-    .then(function (h) { serverTts = h.tts || false; sttOn = h.stt === "whisper" && !MOBILE; if (sttOn && voiceMode) startRecorder(); })
+    // Phones start recording on the mic tap (listenPhone), as iPhones require.
+    .then(function (h) { serverTts = h.tts || false; sttOn = h.stt === "whisper"; if (sttOn && voiceMode && !MOBILE) startRecorder(); })
     .catch(function () {});
   function goodBrowserVoice() {
     pickVoice();

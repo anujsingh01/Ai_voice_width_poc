@@ -32,7 +32,9 @@
   if (scenario === "serverVoice") T.tts = "elevenlabs";
   // Phone scenarios: Whisper-only listening (as on iPhone and Android), chosen through localStorage.
   localStorage.removeItem("prestige-listen");
-  if (/^phone/.test(scenario)) localStorage.setItem("prestige-listen", "whisper");
+  // phoneReal: a real iPhone's browser (its user agent), with no setting forcing Whisper.
+  if (/^phone/.test(scenario) && scenario !== "phoneReal") localStorage.setItem("prestige-listen", "whisper");
+  if (scenario === "phoneReal") Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
   // Whisper and phone scenarios: a pretend recorder (the widget's audio capture) and a pretend /api/stt.
   // T.level is how loud the microphone is: a quiet room, or someone talking.
   T.level = 0.001;
@@ -342,6 +344,12 @@ var SCENARIOS = {
     await T.talk("I need a cooker for four people", 2000);
     var ok = await T.until(function () { return T.answers() >= 1 && T.phoneListening(); }, 15000);
     return [ok && T.asked()[0] === "I need a cooker for four people", "asked " + JSON.stringify(T.asked()) + ", listening again: " + T.phoneListening()];
+  } },
+  phoneReal: { what: "A real iPhone (by its browser), nothing forced: Whisper does the listening", run: async function () {
+    await T.startVoice();
+    await T.talk("I need a cooker for four people", 2000);
+    var ok = await T.until(function () { return T.answers() >= 1 && T.phoneListening(); }, 15000);
+    return [ok && T.asked()[0] === "I need a cooker for four people" && T.sttCalls > 0, "asked " + JSON.stringify(T.asked()) + ", Whisper calls: " + T.sttCalls];
   } },
   phoneTwoTurns: { what: "Phone: two questions in a row", run: async function () {
     await T.startVoice();
