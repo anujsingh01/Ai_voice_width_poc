@@ -52,5 +52,12 @@
   {"id": "sale-stove", "turns": ["I need a 3 burner gas stove"]},
   {"id": "conv-newcouple", "turns": ["hi", "we just got married and moving into a new flat next month", "honestly I don't cook much, my wife does most of it", "she likes making south indian food mostly", "ok what would you suggest first then"]},
   {"id": "conv-mom", "turns": ["my mom's pressure cooker keeps spitting water from the whistle, it's really annoying", "it's an old prestige, maybe 8 years", "yeah maybe time for a new one, she's on gas, cooks for 5 of us"]},
-  {"id": "conv-voice", "mode": "voice", "turns": ["mujhe ek naya cooker chahiye ghar ke liye", "hum chaar log hain aur induction pe banate hain", "theek hai, steel wala hai kya"]}
+  {"id": "conv-voice", "mode": "voice", "turns": ["mujhe ek naya cooker chahiye ghar ke liye", "hum chaar log hain aur induction pe banate hain", "theek hai, steel wala hai kya"]},
+  {"id": "eng-memory", "turns": ["I need a pressure cooker, we are 4 people and cook on induction", "my budget is around 3000", "ok what do you suggest?"], "noReask": true},
+  {"id": "eng-close", "turns": ["Which cooker is good for 2 people on gas?", "ok theek hai, I'll take it"], "close": true},
+  {"id": "eng-close-hi", "turns": ["mixer grinder chahiye roz ki chutney ke liye", "theek hai yahi le leta hoon"], "close": true},
+  {"id": "eng-objection", "turns": ["Which mixer grinder is good for daily chutney and batter?", "hmm that's too costly for me"]},
+  {"id": "eng-gift", "turns": ["I need a housewarming gift for my sister, under 3000"]},
+  {"id": "eng-new", "turns": ["what's new on your website?"]},
+  {"id": "eng-voice-close", "mode": "voice", "turns": ["do logon ke liye cooker chahiye, gas pe", "theek hai, yahi chahiye"], "close": true}
 ]

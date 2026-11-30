@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice regression test</title>
+<!--
+  Voice regression test: the real widget with a pretend microphone, speaker
+  and server, so the listening and speaking loop can be tested without sound.
+  A scripted customer talks, pauses, interrupts and stays quiet; the speaker's
+  echo can leak into the mic like laptop speakers do. Nothing reaches Claude.
+    http://localhost:3030/test/voice.html          all scenarios, one after another
+    http://localhost:3030/test/voice.html?s=basic  one scenario, with the widget visible
+  Only served to this computer.
+-->
+<style>
+  body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 24px; color: #222; }
+  table { border-collapse: collapse; margin-top: 12px; }
+  td, th { border-bottom: 1px solid #eee; padding: 6px 10px; text-align: left; vertical-align: top; }
+  .pass { color: #1a7f37; font-weight: 600; } .fail { color: #b42318; font-weight: 600; }
+  iframe { width: 420px; height: 680px; border: 1px solid #ddd; margin-top: 12px; }
+  code { font-size: 12px; color: #555; }
+</style>
+<script>
+(function () {
+  var scenario = new URLSearchParams(location.search).get("s");
+  window.T = { scenario: scenario, calls: [], lost: [], log: [] };
+  if (!scenario) return; // the runner page: no widget here
+  // Settings the widget reads as it loads.
+  if (scenario === "serverVoiceHangs") { T.tts = "elevenlabs"; T.ttsHang = true; }
+  if (scenario === "serverVoice") T.tts = "elevenlabs";
+  // A clean start: no saved chat, no learned pause lengths.
+  ["prestige-chat-history", "prestige-pause-ms", "prestige-check-ms", "prestige-chat-verified"].forEach(function (k) { localStorage.removeItem(k); });
+  sessionStorage.clear();
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  T.sleep = sleep;
+  T.note = function (s) { T.log.push(((performance.now() / 1000).toFixed(1)) + "s " + s); };
+
+  // ---- pretend microphone (Chrome's SpeechRecognition) ----
+  // One recognizer runs at a time; starting another aborts the first, as in Chrome.
+  var R = T.rec = { active: null, starts: 0 };
+  function FakeRec() {}
+  FakeRec.prototype.start = function () {
+    if (this._running) throw new DOMException("already started", "InvalidStateError");
+    if (R.active && R.active !== this) { var o = R.active; R.active = null; o._running = false; if (o.onerror) o.onerror({ error: "aborted" }); setTimeout(function () { if (o.onend) o.onend(); }, 5); }
+    this._running = true; this.results = []; R.active = this; R.starts++;
+  };
+  FakeRec.prototype.abort = FakeRec.prototype.stop = function () { this._end(); };
+  FakeRec.prototype._end = function () {
+    if (!this._running) return;
+    this._running = false;
+    if (R.active === this) R.active = null;
+    var self = this;
+    setTimeout(function () { if (self.onend) self.onend(); }, 5);
+  };
+  window.SpeechRecognition = window.webkitSpeechRecognition = FakeRec;
+  function emit(r) { if (r.onresult) r.onresult({ results: r.results.slice(), resultIndex: 0 }); }
+  // Words reach whichever recognizer is listening at that moment; with none, they're lost.
+  T.say = async function (text, wordMs, who) {
+    wordMs = wordMs || 220;
+    var rec = null, idx = -1, acc = "";
+    if (who !== "echo") T.note("customer says: " + text);
+    for (var i = 0, ws = text.split(" "); i < ws.length; i++) {
+      await sleep(wordMs);
+      var r = R.active;
+      if (!r) { if (who !== "echo") T.lost.push(ws[i]); continue; }
+      if (r !== rec) { rec = r; idx = r.results.length; acc = ""; r.results.push(null); }
+      acc = (acc ? acc + " " : "") + ws[i];
+      r.results[idx] = { 0: { transcript: (idx ? " " : "") + acc }, isFinal: false, length: 1 };
+      emit(r);
+    }
+    await sleep(300);
+    if (rec && R.active === rec) { rec.results[idx] = { 0: { transcript: (idx ? " " : "") + acc }, isFinal: true, length: 1 }; emit(rec); }
+  };
+
+  // ---- pretend speaker (speechSynthesis) ----
+  var S = T.synth = {
+    speaking: false, pending: false, q: [], spoken: [], cancels: 0, cur: null,
+    speak: function (u) { S.q.push(u); S.pending = true; S._next(); },
+    _next: function () {
+      if (S.speaking || !S.q.length) { S.pending = S.q.length > 0; return; }
+      var u = S.q.shift(); S.pending = S.q.length > 0;
+      S.speaking = true; S.cur = u; S.spoken.push(u.text);
+      T.note("speaker: " + u.text);
+      var ms = Math.min(4000, 28 * u.text.length);
+      // Laptop speakers: the mic hears the voice, a little garbled.
+      if (T.echo) T.say(u.text.replace(/\blitre\b/g, "L").replace(/rupees/g, "rupee") + " tomorrow", Math.max(60, ms / (u.text.split(" ").length + 2)), "echo");
+      S.timer = setTimeout(function () {
+        S.speaking = false; S.cur = null;
+        // Chrome sometimes never fires onend (the bug this scenario guards against).
+        if (!(T.stuckEnd && S.spoken.length >= T.stuckEnd)) { if (u.onend) u.onend({}); }
+        else T.note("speaker: onend never fired");
+        S._next();
+      }, ms);
+    },
+    cancel: function () {
+      clearTimeout(S.timer); var c = S.cur; S.q = []; S.speaking = false; S.pending = false; S.cur = null;
+      if (c) { S.cancels++; if (c.onerror) c.onerror({ error: "interrupted" }); }
+    },
+    pause: function () {}, resume: function () {},
+    getVoices: function () { return [{ name: "Google हिन्दी", lang: "hi-IN", localService: false }]; },
+    onvoiceschanged: null,
+  };
+  Object.defineProperty(window, "speechSynthesis", { value: S, configurable: true });
+  window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+
+  // ---- pretend server ----
+  T.reply = function () { return "For four people, a 5 litre cooker is right. The Nakshatra Plus 5 litre is 2,100 rupees, 15% off. Do you cook on gas or induction?"; };
+  T.thinkMs = 500;
+  T.notDone = function (text) { return /\b(for my|and|aur)\s*$/i.test(text); };
+  var realFetch = window.fetch.bind(window);
+  var json = function (o) { return new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } }); };
+  window.fetch = function (url, opts) {
+    opts = opts || {};
+    var u = String(url);
+    if (u.indexOf("/api/health") >= 0) return Promise.resolve(json({ ok: true, tts: T.tts || false }));
+    if (u.indexOf("/api/event") >= 0) return Promise.resolve(new Response(null, { status: 204 }));
+    if (u.indexOf("/api/tts") >= 0) {
+      T.note("server voice asked for: " + JSON.parse(opts.body).text);
+      if (T.ttsHang) return new Promise(function (_, bad) { if (opts.signal) opts.signal.addEventListener("abort", function () { bad(new DOMException("aborted", "AbortError")); }); });
+      return Promise.resolve(new Response(new Blob([new Uint8Array(8)], { type: "audio/mpeg" })));
+    }
+    if (u.indexOf("/api/chat") < 0) return realFetch(url, opts);
+    var body = JSON.parse(opts.body), last = body.messages[body.messages.length - 1].content;
+    T.calls.push({ check: !!body.turnCheck, text: last });
+    var enc = new TextEncoder(), signal = opts.signal, stopped = false;
+    var stream = new ReadableStream({
+      start: async function (c) {
+        if (signal) signal.addEventListener("abort", function () { stopped = true; try { c.error(new DOMException("aborted", "AbortError")); } catch (e) {} });
+        await sleep(body.turnCheck ? 300 : 0);
+        if (stopped) return;
+        if (body.turnCheck && T.notDone(last)) { c.enqueue(enc.encode("\u0015")); return c.close(); }
+        if (body.turnCheck) c.enqueue(enc.encode("\u0006"));
+        await sleep(T.thinkMs);
+        var text = T.reply(last), parts = text.match(/.{1,12}/g);
+        for (var i = 0; i < parts.length; i++) { if (stopped) return; c.enqueue(enc.encode(parts[i])); await sleep(40); }
+        if (!stopped) c.close();
+      },
+    });
+    return Promise.resolve(new Response(stream, { headers: { "Content-Type": "text/plain" } }));
+  };
+
+  // ---- reading the widget ----
+  T.root = function () { return document.getElementById("prestige-chat").shadowRoot; };
+  T.history = function () { try { return JSON.parse(localStorage.getItem("prestige-chat-history")).messages; } catch (e) { return []; } };
+  T.asked = function () { return T.history().filter(function (m) { return m.role === "user"; }).map(function (m) { return m.content; }); };
+  T.answers = function () { return T.history().filter(function (m) { return m.role === "assistant"; }).length; };
+  T.listening = function () { return !!R.active && T.root().querySelector(".mic").classList.contains("live") && /^Listening/.test(T.status()); };
+  T.status = function () { return T.root().querySelector(".status").textContent; };
+  T.until = async function (cond, ms) { var end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(100); } return cond(); };
+  T.startVoice = async function () {
+    T.root().querySelector(".launcher").click();
+    await sleep(200);
+    T.root().querySelector(".mic").click();
+    await sleep(300);
+  };
+  // After one exchange: the reply has been read out and the mic is listening again.
+  T.backToListening = function (answers, ms) { return T.until(function () { return T.answers() >= answers && !S.speaking && !S.pending && T.listening(); }, ms || 15000); };
+})();
+</script>
+<script src="/widget.js" defer></script>
+</head>
+<body>
+<h2>Voice regression test</h2>
+<p>A pretend customer talks to the real widget through a pretend mic and speaker. No sound, nothing sent to Claude.</p>
+<div id="out">Running…</div>
+<div id="frame"></div>
+<script>
+// Each scenario: what it does to the widget, and what must be true afterwards.
+var SCENARIOS = {
+  basic: { what: "Customer asks; the reply is read out; the mic listens again", run: async function () {
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.backToListening(1);
+    return [ok && T.asked()[0] === "I need a cooker for four people", "asked " + JSON.stringify(T.asked()) + ", listening again: " + T.listening()];
+  } },
+  quickAnswer: { what: "A one-word answer straight after the reply ends (\"gas\") is heard", run: async function () {
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.backToListening(1);
+    await T.sleep(150);
+    await T.say("gas");
+    var ok = await T.until(function () { return T.asked().indexOf("gas") >= 0; }, 9000);
+    return [ok, "asked " + JSON.stringify(T.asked())];
+  } },
+  echo: { what: "Laptop speakers: the mic hears the reply; it must not interrupt itself", run: async function () {
+    T.echo = true;
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.backToListening(1, 20000);
+    await T.sleep(2500);
+    var asked = T.asked();
+    return [ok && asked.length === 1 && T.synth.cancels === 0, "asked " + JSON.stringify(asked) + ", times it cut itself off: " + T.synth.cancels];
+  } },
+  echoThenAnswer: { what: "With echo, the customer's next answer still gets through", run: async function () {
+    T.echo = true;
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.backToListening(1, 20000);
+    await T.sleep(400);
+    T.echo = false;
+    await T.say("on gas please");
+    var ok = await T.until(function () { return T.asked().indexOf("on gas please") >= 0; }, 9000);
+    return [ok, "asked " + JSON.stringify(T.asked())];
+  } },
+  interrupt: { what: "Customer says \"wait…\" mid-reply: it stops and takes the new question", run: async function () {
+    T.reply = function (q) { return /steel/.test(q) ? "Sure, the steel one is the Popular 5 litre at 2,950 rupees. Shall I tell you more?" : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees. It works on gas and induction. It has a 5 year warranty. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.until(function () { return T.synth.spoken.length >= 1; }, 8000);
+    await T.sleep(500);
+    await T.say("wait show me the steel one");
+    var ok = await T.until(function () { return T.asked().some(function (a) { return /steel one/.test(a); }); }, 10000);
+    return [ok && T.synth.cancels >= 1, "asked " + JSON.stringify(T.asked()) + ", stopped speaking: " + (T.synth.cancels >= 1)];
+  } },
+  stuckSpeaker: { what: "The browser voice never says it finished (Chrome bug): the mic still comes back", run: async function () {
+    T.stuckEnd = 1;
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.until(function () { return T.answers() >= 1 && T.listening(); }, 15000);
+    await T.say("on gas");
+    var heard = await T.until(function () { return T.asked().indexOf("on gas") >= 0; }, 9000);
+    return [ok && heard, "listening again: " + ok + ", next answer heard: " + heard + ", status \"" + T.status() + "\""];
+  } },
+  serverVoiceHangs: { what: "The voice service doesn't answer: it falls back to the browser voice and carries on", run: async function () {
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.backToListening(1, 25000);
+    return [ok && T.synth.spoken.length >= 1, "read out by the browser voice: " + T.synth.spoken.length + " sentences, listening again: " + T.listening()];
+  } },
+  serverVoice: { what: "Server voice (ElevenLabs) audio that won't play falls back to the browser voice", run: async function () {
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.backToListening(1, 25000);
+    return [ok && T.synth.spoken.length >= 1, "read out by the browser voice: " + T.synth.spoken.length + " sentences, listening again: " + T.listening()];
+  } },
+  micRestart: { what: "Chrome stops the mic mid-sentence; the words before and after are kept", run: async function () {
+    await T.startVoice();
+    await T.say("I want a cooker");
+    T.rec.active && T.rec.active._end();
+    await T.sleep(250);
+    await T.say("for my mother");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 9000);
+    return [ok && /I want a cooker for my mother/.test(T.asked()[0]), "asked " + JSON.stringify(T.asked())];
+  } },
+  micError: { what: "The mic reports a network error; it recovers and keeps listening", run: async function () {
+    await T.startVoice();
+    var r = T.rec.active; if (r && r.onerror) r.onerror({ error: "network" }); if (r) r._end();
+    await T.sleep(400);
+    await T.say("I need a kettle");
+    var ok = await T.until(function () { return T.asked().indexOf("I need a kettle") >= 0; }, 9000);
+    return [ok, "asked " + JSON.stringify(T.asked())];
+  } },
+  notFinished: { what: "\"I want a cooker for my…\" pause \"…mother\" is one question", run: async function () {
+    await T.startVoice();
+    await T.say("I want a cooker for my");
+    await T.sleep(2500);
+    await T.say("mother");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 12000);
+    return [ok && /for my mother/.test(T.asked()[0]), "asked " + JSON.stringify(T.asked())];
+  } },
+  cutOff: { what: "Customer carries on while it's thinking: both parts become one question", run: async function () {
+    T.thinkMs = 3000;
+    await T.startVoice();
+    await T.say("I want a cooker");
+    await T.until(function () { return T.calls.some(function (c) { return !c.check || c.text === "I want a cooker"; }); }, 6000);
+    await T.sleep(2200);
+    await T.say("for six people");
+    var ok = await T.until(function () { return T.asked().some(function (a) { return /cooker for six people/.test(a); }); }, 14000);
+    return [ok, "asked " + JSON.stringify(T.asked())];
+  } },
+  longSilence: { what: "Customer stays quiet for 20 s, then speaks: it is still listening", run: async function () {
+    await T.startVoice();
+    await T.sleep(20000);
+    await T.say("I need a kettle");
+    var ok = await T.until(function () { return T.asked().indexOf("I need a kettle") >= 0; }, 9000);
+    return [ok, "asked " + JSON.stringify(T.asked()) + ", status \"" + T.status() + "\""];
+  } },
+  threeTurns: { what: "Three questions in a row, each answered and read out", run: async function () {
+    await T.startVoice();
+    var qs = ["I need a cooker for four people", "on gas", "what is the warranty"];
+    for (var i = 0; i < qs.length; i++) { await T.say(qs[i]); if (!(await T.backToListening(i + 1))) break; await T.sleep(300); }
+    return [JSON.stringify(T.asked()) === JSON.stringify(qs), "asked " + JSON.stringify(T.asked())];
+  } },
+};
+
+if (T.scenario) {
+  // One scenario in this page.
+  window.addEventListener("load", async function () {
+    var s = SCENARIOS[T.scenario];
+    await T.sleep(300);
+    var res;
+    try { res = await s.run(); } catch (e) { res = [false, "error: " + e.message]; }
+    var out = { name: T.scenario, pass: !!res[0], detail: res[1], lost: T.lost, log: T.log.slice(-25) };
+    document.getElementById("out").innerHTML = "<b class='" + (out.pass ? "pass'>PASS" : "fail'>FAIL") + "</b> " + T.scenario + ": " + out.detail;
+    window.__result = out;
+    if (parent !== window) parent.postMessage({ voiceTest: out }, "*");
+  });
+} else {
+  // The runner: every scenario in turn, each in a fresh page.
+  window.addEventListener("load", async function () {
+    var names = (new URLSearchParams(location.search).get("only") || Object.keys(SCENARIOS).join(",")).split(",");
+    var rows = [], out = document.getElementById("out"), box = document.getElementById("frame");
+    for (var i = 0; i < names.length; i++) {
+      out.textContent = "Running " + (i + 1) + " of " + names.length + ": " + names[i] + "…";
+      var res = await new Promise(function (ok) {
+        var f = document.createElement("iframe");
+        var timer = setTimeout(function () { ok({ name: names[i], pass: false, detail: "timed out", log: [] }); }, 60000);
+        window.onmessage = function (e) { if (e.data && e.data.voiceTest) { clearTimeout(timer); ok(e.data.voiceTest); } };
+        f.src = "?s=" + names[i];
+        box.innerHTML = ""; box.appendChild(f);
+      });
+      rows.push(res);
+    }
+    box.innerHTML = "";
+    var passed = rows.filter(function (r) { return r.pass; }).length;
+    out.innerHTML = "<b>" + passed + " of " + rows.length + " passed</b><table><tr><th></th><th>Scenario</th><th>What it checks</th><th>Result</th></tr>" +
+      rows.map(function (r) { return "<tr><td class='" + (r.pass ? "pass'>PASS" : "fail'>FAIL") + "</td><td>" + r.name + "</td><td>" + SCENARIOS[r.name].what + "</td><td><code>" + String(r.detail).replace(/</g, "&lt;") + "</code></td></tr>"; }).join("") + "</table>";
+    window.__summary = { passed: passed, total: rows.length, rows: rows };
+  });
+}
+</script>
+</body>
+</html>

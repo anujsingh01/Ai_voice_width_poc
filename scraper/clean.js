@@ -285,6 +285,27 @@ export function buildCatalog() {
   }
   const catalog = [...byKey.values()];
 
+  // When each product first appeared on the site, so the assistant can say
+  // "just launched". Products already there on the first run have no date.
+  const seenFile = path.join(DATA, "first-seen.json");
+  const firstRun = !fs.existsSync(seenFile);
+  const seen = firstRun ? {} : JSON.parse(fs.readFileSync(seenFile, "utf8"));
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); // India date
+  const added = [];
+  for (const d of catalog) {
+    if (d.kind !== "product") continue;
+    if (!(d.url in seen)) {
+      seen[d.url] = firstRun ? null : today;
+      if (!firstRun) added.push(d);
+    }
+    if (seen[d.url]) d.firstSeen = seen[d.url];
+  }
+  fs.writeFileSync(seenFile, JSON.stringify(seen, null, 1));
+  if (added.length) {
+    fs.writeFileSync(path.join(DATA, "new-products.json"), JSON.stringify({ date: today, products: added.map((d) => ({ title: d.title, url: d.url, price: d.price })) }, null, 1));
+    console.log(`New on the site since the last scrape (${added.length}): ${added.map((d) => d.title.slice(0, 60)).join("; ")}`);
+  }
+
   const tmp = OUT + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(catalog, null, 1));
   fs.renameSync(tmp, OUT); // atomic, so the server never reads a half-written file

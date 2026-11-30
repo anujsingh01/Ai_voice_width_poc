@@ -44,12 +44,12 @@ sudo certbot --nginx -d chat.ttkprestige.com
 
 Check that `https://chat.ttkprestige.com/api/health` shows `"ok":true` and about 1,725 pages.
 
-## 4. Nightly price refresh
+## 4. Weekly refresh
 
-Prices and stock change, so the catalogue is re-read every night at the store's 10-second crawl delay. That takes about 5 hours, from 1 am to 6 am India time. Server time is UTC, so add this line with `sudo -u prestige crontab -e`:
+Once a week the whole website is read again at the store's 10-second crawl delay: new products, prices, discounts and stock. That takes about 5 hours, so it runs from 1 am to 6 am India time on Sunday. New products are listed in `data/new-products.json` and in `data/scrape.log`, and the assistant calls them new for 45 days. Server time is UTC, so add this line with `sudo -u prestige crontab -e`:
 
 ```
-30 19 * * * /opt/prestige-chat/deploy/refresh.sh
+30 19 * * 6 /opt/prestige-chat/deploy/refresh.sh
 ```
 
 ## 5. Put it on the shop

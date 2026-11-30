@@ -3,7 +3,7 @@
 // a category, a price range or cheapest-first, and open a product's full page.
 // Used by the API tool loop in server.js and, for Demo mode, by mcp.js.
 
-import { formatDoc, capacities, inductionOk, tokenize } from "./search.js";
+import { formatDoc, capacities, inductionOk, tokenize, isNew } from "./search.js";
 
 export const TOOLS = [
   {
@@ -21,7 +21,7 @@ export const TOOLS = [
         min_price: { type: "number", description: "Lowest price in rupees." },
         max_price: { type: "number", description: "Highest price in rupees." },
         in_stock_only: { type: "boolean", description: "Only products that can be bought now. Default true." },
-        sort: { type: "string", enum: ["relevance", "price_low_to_high", "price_high_to_low", "discount_high_to_low", "watts_high_to_low", "watts_low_to_high"], description: "Default relevance. discount_high_to_low is for offers, deals and sales (an empty query searches the whole store). Watts sorting is for appliances (most powerful, lowest power draw)." },
+        sort: { type: "string", enum: ["relevance", "price_low_to_high", "price_high_to_low", "discount_high_to_low", "watts_high_to_low", "watts_low_to_high", "newest"], description: "Default relevance. discount_high_to_low is for offers, deals and sales (an empty query searches the whole store). Watts sorting is for appliances (most powerful, lowest power draw). newest is for new launches (only products added in the last 45 days; an empty query searches the whole store)." },
         limit: { type: "integer", description: "How many products, 1-10. Default 6." },
       },
       required: ["query"],
@@ -216,9 +216,16 @@ function searchProducts(index, input) {
         found = found.filter((d) => { const c = d.category ?? ""; return !seen.has(c) && seen.add(c); });
       }
     }
+    if (input.sort === "newest") found = found.filter(isNew).sort((a, b) => Date.parse(b.firstSeen) - Date.parse(a.firstSeen));
     if (input.sort?.startsWith("watts")) {
       found = found.filter(watts);
       found = [...found].sort((a, b) => (input.sort === "watts_high_to_low" ? watts(b) - watts(a) : watts(a) - watts(b)));
+    }
+    if (!found.length && input.sort === "newest") {
+      // New-product tracking starts with the first weekly scrape; until a product carries a date, nothing is known.
+      return index.docs.some((d) => d.firstSeen)
+        ? "No products were added to the store in the last 45 days. Say so in a few words and show a well-discounted everyday product of that kind instead, without calling it popular."
+        : "Which products are new isn't known yet. Don't say whether there are new products; show a well-discounted everyday product of that kind instead, without calling it popular.";
     }
     if (!found.length) return `${NONE}. Try other words, a broader category, or no price filter.`;
     // Facts about the whole line they named ("Svachh") or the whole category,

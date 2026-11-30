@@ -97,6 +97,10 @@ Cart and checkout only work when the widget runs on the store itself (same site,
 
 The answers go to `data/quality/` so a person can read them. Run it after any change to the prompt, search or catalogue.
 
+## Voice test
+
+Open http://localhost:3030/test/voice.html (this computer only) after any change to `public/widget.js`. It runs the real widget with a pretend microphone, speaker and server, so nothing plays and nothing goes to Claude, and plays 14 situations: answering straight after a question ("gas"), the speaker's echo reaching the mic, interrupting with "wait", Chrome stopping the mic mid-sentence or its voice never saying it finished, the voice service not answering, a pause mid-sentence, talking while it thinks, a quiet minute, and three turns in a row. It takes about 3 minutes; every row should say PASS. `?s=basic` runs one situation with the widget visible.
+
 ## Speed
 
 First words arrive in about 2–3 s; a full answer takes 4–8 s. What matters:

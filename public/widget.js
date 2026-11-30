@@ -136,13 +136,40 @@
     "@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(200,16,46,.45)}70%{box-shadow:0 0 0 12px rgba(200,16,46,0)}100%{box-shadow:0 0 0 0 rgba(200,16,46,0)}}" +
     ".status{font-size:12px;color:#666;text-align:center;padding:0 12px 8px;min-height:0;background:#fff}" +
     ".status:empty{display:none}" +
+    // The cooker mascot: listen (whistle bobs), think (whistle spins, steam),
+    // talk (lid moves like a mouth), yay (hops and whistles after a cart add).
+    ".ck{overflow:visible;display:block}.ck .wh,.ck .lid,.ck .bd,.ck .eye{transform-box:fill-box}" +
+    ".ck .wh,.ck .lid,.ck .bd{transform-origin:50% 100%}.ck .eye{transform-origin:50% 50%;animation:ckblink 4s infinite}" +
+    ".ck .sm,.ck .rg{opacity:0;transform-box:fill-box;transform-origin:50% 50%}" +
+    ".ck.listen .wh{animation:ckbob .6s ease-in-out infinite}.ck.listen .rg{animation:ckring 1.3s ease-out infinite}" +
+    ".ck.think .wh{transform-origin:50% 50%;animation:ckspin .7s linear infinite}" +
+    ".ck.think .sm{animation:ckpuff 1.4s ease-out infinite}.ck.think .s2{animation-delay:.45s}.ck.think .s3{animation-delay:.9s}" +
+    ".ck.talk .lid{animation:cktalk .3s ease-in-out infinite alternate}" +
+    ".ck.yay .bd{animation:ckhop .45s ease-in-out 3}.ck.yay .sm{animation:ckpuff 1s ease-out 3}.ck.yay .s2{animation-delay:.2s}.ck.yay .s3{animation-delay:.4s}" +
+    "@keyframes ckbob{50%{transform:translateY(-12%) rotate(-8deg)}}@keyframes ckspin{to{transform:rotate(360deg)}}" +
+    "@keyframes ckpuff{0%{opacity:.85;transform:translateY(0) scale(.6)}100%{opacity:0;transform:translateY(-160%) scale(1.5)}}" +
+    "@keyframes cktalk{to{transform:translateY(-9%)}}@keyframes ckhop{50%{transform:translateY(-12%)}}" +
+    "@keyframes ckblink{0%,93%,100%{transform:none}96%{transform:scaleY(.1)}}@keyframes ckring{0%{opacity:.7;transform:scale(.7)}100%{opacity:0;transform:scale(1.25)}}" +
+    ".avatar{background:#fff;padding:2px}.avatar .ck{width:32px;height:32px}" +
+    ".launcher .ck{width:40px;height:40px}" +
+    ".thinking{display:flex;align-items:center;gap:8px;color:#777;font-size:12.5px}.thinking .ck{width:34px;height:34px}" +
+    ".stage{display:none;align-items:center;justify-content:center;gap:12px;padding:8px 12px 4px;background:#fff;border-top:1px solid #eee}" +
+    ".panel.voice .stage{display:flex}.stage .ck{width:74px;height:74px}.stage .ms{font-size:13px;color:#555;max-width:200px;line-height:1.35}" +
+    ".panel.voice .status{display:none}" +
+    // Size chips and add-to-cart on product cards.
+    ".card .sz{display:flex;gap:4px;padding:6px 10px 0;overflow-x:auto;scrollbar-width:none}.card .sz::-webkit-scrollbar{display:none}" +
+    ".card .sz button{flex-shrink:0;border:1px solid #ddd;background:#fff;border-radius:6px;padding:3px 6px;font:inherit;font-size:11.5px;cursor:pointer;color:#1d1d1f}" +
+    ".card .sz button.sel{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c);background:#fff5f6;font-weight:600}.card .sz button.no{color:#999;text-decoration:line-through}" +
+    "button.go{border:0;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;margin-top:auto}button.go:disabled{opacity:.5;cursor:default}" +
+    ".card .go{margin-top:auto}.card .more{margin:-4px 10px 8px;font-size:11.5px;color:#777;text-align:center}" +
+    "@media (prefers-reduced-motion:reduce){.ck *{animation:none!important}}" +
     "@media (max-width:480px){.panel,.panel.big{right:0;bottom:0;width:100vw;max-width:100vw;height:100%;max-height:100%;border-radius:0}.launcher{right:16px;bottom:16px}.nudge{right:16px;bottom:86px}.launcher.open{display:none}.expand{display:none}.panel.big .pv{position:absolute;flex:none;border:0}}" +
     "</style>" +
-    '<div class="nudge" role="button" tabindex="0"><b>Welcome back!</b>Want to pick up our chat where we left off?' +
+    '<div class="nudge" role="button" tabindex="0"><span class="nt"><b>Welcome back!</b>Want to pick up our chat where we left off?</span>' +
     '<button class="x" aria-label="Dismiss">' + icon("close") + "</button></div>" +
-    '<button class="launcher" aria-label="Open chat">' + icon("chat") + "</button>" +
+    '<button class="launcher" aria-label="Open chat">' + cooker() + "</button>" +
     '<div class="panel" role="dialog" aria-label="' + esc(cfg.title) + '">' +
-    '<div class="head"><div class="avatar">P</div><div class="who"><b>' + esc(cfg.title) + "</b><span>Online · voice or text</span></div>" +
+    '<div class="head"><div class="avatar">' + cooker() + '</div><div class="who"><b>' + esc(cfg.title) + "</b><span>Online · voice or text</span></div>" +
     (canSpeak ? '<button class="icon speaker off" title="Read replies aloud" aria-label="Read replies aloud">' + icon("speaker") + "</button>" : "") +
     (onStore ? '<button class="icon cartbtn" title="Your cart" aria-label="Your cart">' + icon("cart") + '<span class="count" style="display:none">0</span></button>' : "") +
     '<button class="icon expand" title="Bigger window" aria-label="Bigger window">' + icon("expand") + "</button>" +
@@ -151,6 +178,7 @@
     '<div class="body"><div class="chat">' +
     '<div class="msgs" aria-live="polite"></div>' +
     '<div class="chips"></div>' +
+    '<div class="stage">' + cooker() + '<div class="ms"></div></div>' +
     '<div class="status"></div>' +
     '<form class="bar">' +
     (canListen ? '<button type="button" class="round mic" title="Talk to me" aria-label="Talk">' + icon("mic") + "</button>" : "") +
@@ -168,7 +196,7 @@
   var form = $(".bar"), input = $(".bar input"), sendBtn = $(".send"), micBtn = $(".mic");
   var speakerBtn = $(".speaker"), statusEl = $(".status");
   var pv = $(".pv"), pvBody = $(".pvbody"), pvFoot = $(".pvfoot"), expandBtn = $(".expand"), nudge = $(".nudge");
-  var cartBtn = $(".cartbtn");
+  var cartBtn = $(".cartbtn"), stageMsg = $(".stage .ms");
 
 
   // ---------- state ----------
@@ -239,6 +267,16 @@
     }).catch(function () {});
   }
   track("view");
+  // Each time: something added to the cart, or an order placed, from the chat.
+  function count(type) {
+    if (!visitor) return;
+    fetch(cfg.server + "/api/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: type, visitor: visitor }),
+      keepalive: true,
+    }).catch(function () {});
+  }
 
   // ---------- rendering ----------
   function esc(s) {
@@ -273,30 +311,61 @@
   }
 
   var rupee = function (n) { return "₹" + Number(n).toLocaleString("en-IN"); };
+  // Product cards. Tapping a card opens the product inside the chat. Cards with
+  // sizes get size chips (opening on the size the reply recommended), and on
+  // the store an Add to cart button that adds the chosen size straight away.
   function cards(list) {
     if (!list || !list.length) return;
     var row = document.createElement("div");
     row.className = "cards";
     list.forEach(function (c) {
-      var a = document.createElement("a");
-      a.className = "card";
-      a.href = c.url;
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.innerHTML =
+      var card = document.createElement("div");
+      card.className = "card";
+      card.tabIndex = 0;
+      card.setAttribute("role", "link");
+      var sizes = c.v || null;
+      var sel = !sizes ? -1 : c.pick >= 0 ? c.pick : Math.max(0, sizes.findIndex(function (v) { return v.s; }));
+      var canAdd = onStore && c.id;
+      card.innerHTML =
         // Some store pages have no photo yet; keep the card's shape.
         (c.image ? '<img src="' + esc(c.image) + '" alt="" loading="lazy">' : '<div class="noimg">Photo not available</div>') +
-        '<div class="t">' + esc(c.title) + "</div>" +
-        '<div class="p">' + (c.price ? (c.from ? "from " : "") + rupee(c.price) +
-          (c.mrp ? "<s>" + rupee(c.mrp) + "</s>" : "") + (c.off ? "<em>" + c.off + "% off</em>" : "") : "Price on request") + "</div>" +
-        (c.inStock ? "" : '<div class="oos">Out of stock</div>') +
-        '<div class="go">View product</div>';
-      var img = a.querySelector("img");
+        '<div class="t">' + esc(c.title) + '</div><div class="p"></div><div class="oos"></div>' +
+        (sizes ? '<div class="sz">' + sizes.map(function (v, i) {
+          return '<button type="button" data-i="' + i + '"' + (v.s ? "" : ' class="no" title="Out of stock"') + ">" + esc(v.l) + "</button>";
+        }).join("") + "</div>" : "") +
+        (canAdd ? '<button type="button" class="go">Add to cart</button><div class="more">Tap for details</div>' : '<div class="go">View product</div>');
+      var go = card.querySelector("button.go");
+      function refresh() {
+        var v = sizes ? sizes[sel] : null;
+        var price = v ? v.p : c.price, mrp = v ? v.m : c.mrp, stock = v ? v.s : c.inStock;
+        card.querySelector(".p").innerHTML = price ? priceHtml(price, mrp, !v && c.from) : "Price on request";
+        card.querySelector(".oos").textContent = stock ? "" : "Out of stock";
+        card.querySelectorAll(".sz button").forEach(function (b) { b.classList.toggle("sel", +b.dataset.i === sel); });
+        if (go) { go.disabled = !stock; go.textContent = stock ? "Add to cart" : "Out of stock"; }
+      }
+      card.querySelectorAll(".sz button").forEach(function (b) {
+        b.onclick = function (e) { e.stopPropagation(); sel = +b.dataset.i; refresh(); };
+      });
+      if (go) go.onclick = function (e) {
+        e.stopPropagation();
+        if (go.dataset.added) return openCart();
+        go.disabled = true;
+        go.textContent = "Adding…";
+        addToCart(c.id, 1, sizes ? sizes[sel].o : null)
+          .then(function () { go.dataset.added = "1"; go.disabled = false; go.textContent = "View cart"; })
+          .catch(function (err) { cartError(err); refresh(); });
+      };
+      // The details open on the size chosen on the card.
+      var open = function () { openProduct(c.url, sizes ? sizes[sel].l : null); };
+      card.onclick = open;
+      card.onkeydown = function (e) { if (e.key === "Enter" && e.target === card) open(); };
+      refresh();
+      var img = card.querySelector("img");
       if (img) {
         img.onerror = function () { img.remove(); };
         img.onload = function () { msgsEl.scrollTop = msgsEl.scrollHeight; };
       }
-      row.appendChild(a);
+      row.appendChild(card);
     });
     msgsEl.appendChild(row);
     msgsEl.scrollTop = msgsEl.scrollHeight;
@@ -384,6 +453,27 @@
       });
     },
   };
+  // Adds a product (and the chosen size's options) to the store's cart.
+  function addToCart(productId, qty, options) {
+    var data = { product: productId, qty: String(qty) };
+    Object.keys(options || {}).forEach(function (a) { data["super_attribute[" + a + "]"] = options[a]; });
+    return cart.post("/checkout/cart/add/", data).then(function (text) {
+      // The store answers [] when it worked, or sends back a page link
+      // (backUrl) when it couldn't add the item (e.g. just sold out).
+      var j = {};
+      try { j = JSON.parse(text); } catch (e) {}
+      if (j && j.backUrl) throw new Error("not added");
+      cart.count += qty;
+      updateCartBadge();
+      toast("Added to your cart");
+      cheer();
+      count("cart");
+      setTimeout(function () { cart.load().catch(function () {}); }, 800);
+    });
+  }
+  function cartError(e) {
+    toast(e && e.message && e.message !== "not added" ? e.message : "Sorry, that didn't go into the cart. Please try again.", true);
+  }
   function updateCartBadge() {
     if (!cartBtn) return;
     var b = cartBtn.querySelector(".count");
@@ -391,12 +481,12 @@
     b.style.display = cart.count ? "" : "none";
   }
 
-  function openProduct(url) {
+  function openProduct(url, size) {
     openSide("product");
     ui.product = url; saveUi();
     fetch(cfg.server + "/api/product?url=" + encodeURIComponent(url))
       .then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(function (p) { showProduct(p); })
+      .then(function (p) { showProduct(p, size); })
       .catch(function () {
         pvBody.innerHTML = "<p>I couldn't load this product here. Please try again in a moment.</p>";
       });
@@ -406,9 +496,9 @@
     var off = mrp > price ? Math.round((1 - price / mrp) * 100) : 0;
     return (from ? "from " : "") + rupee(price) + (mrp > price ? "<s>" + rupee(mrp) + "</s><em>" + off + "% off</em>" : "");
   };
-  function showProduct(p) {
+  function showProduct(p, size) {
     var multi = p.variants.length > 1;
-    var chosen = multi ? p.variants.filter(function (v) { return v.inStock; })[0] || null : null;
+    var chosen = multi ? p.variants.filter(function (v) { return v.label === size; })[0] || p.variants.filter(function (v) { return v.inStock; })[0] || null : null;
     var qty = 1;
     var h = "";
     if (p.image) h += '<img class="hero" src="' + esc(p.image) + '" alt="">';
@@ -467,29 +557,15 @@
       input.focus();
     };
     if (addBtn) addBtn.onclick = function () {
-      var data = { product: p.productId, qty: String(qty) };
-      if (chosen) Object.keys(chosen.options || {}).forEach(function (a) { data["super_attribute[" + a + "]"] = chosen.options[a]; });
       addBtn.disabled = true;
       addBtn.textContent = "Adding…";
-      cart.post("/checkout/cart/add/", data)
-        .then(function (text) {
-          // The store answers [] when it worked, or sends back a page link
-          // (backUrl) when it couldn't add the item (e.g. just sold out).
-          var j = {};
-          try { j = JSON.parse(text); } catch (e) {}
-          if (j && j.backUrl) throw new Error("not added");
-          cart.count += qty;
-          updateCartBadge();
-          toast("Added to your cart");
+      addToCart(p.productId, qty, chosen && chosen.options)
+        .then(function () {
           pvFoot.innerHTML = '<button class="ask" type="button">Keep shopping</button><button class="buy" type="button">View cart</button>';
           pvFoot.querySelector(".ask").onclick = closeProduct;
           pvFoot.querySelector(".buy").onclick = openCart;
-          setTimeout(function () { cart.load().catch(function () {}); }, 800);
         })
-        .catch(function (e) {
-          toast(e && e.message && e.message !== "not added" ? e.message : "Sorry, that didn't go into the cart. Please try again.", true);
-          refresh();
-        });
+        .catch(function (e) { cartError(e); refresh(); });
     };
   }
 
@@ -600,13 +676,62 @@
         history.push({ role: "assistant", content: msg });
         save();
         bubble("assistant", msg);
+        cheer();
+        count("order");
       }
     };
   }
 
+  // ---------- the page the shopper is on ----------
+  // On a store product page the greeting, the starter questions and every
+  // question sent are about that product ("does this work on induction?").
+  // On the demo page, ?prestige_page=<store product URL> tries it out.
+  var pageProduct = null;
+  var pageAt = onStore ? location.origin + location.pathname : (new URLSearchParams(location.search).get("prestige_page") || "");
+  function pageUrl() { return pageProduct ? pageProduct.url : undefined; }
+  var COOKWARE = /cooker|cookware|kadai|tawa|pan\b|pans|pot|handi|casserole/i;
+  if (/^https:\/\/shop\.ttkprestige\.com\/[^?#]+\.html$/.test(pageAt)) {
+    fetch(cfg.server + "/api/product?url=" + encodeURIComponent(pageAt))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (p) {
+        if (!p || !p.title) return;
+        pageProduct = p;
+        if (panel.classList.contains("open") && !busy) renderAll();
+        // Once a visit: after a while on a product page, offer help with it.
+        else if (!ui.nudged && !nudge.classList.contains("on")) setTimeout(function () {
+          if (panel.classList.contains("open") || ui.nudged) return;
+          ui.nudged = true; saveUi();
+          nudge.querySelector(".nt").innerHTML = "<b>Questions about this " + esc(kindOf(p)) + "?</b>I can tell you if it suits your family and your stove.";
+          nudge.classList.add("on");
+          var ck = launcher.querySelector(".ck");
+          if (ck) { ck.setAttribute("class", "ck yay"); setTimeout(function () { ck.setAttribute("class", "ck"); }, 1500); }
+        }, 20000);
+      })
+      .catch(function () {});
+  }
+  // "pressure cooker", "kadai", "gas stove": what the product is, in a word or two.
+  function kindOf(p) {
+    // The first part that isn't a broad group: "Cooking Appliances > Gas Stove >
+    // Glass Top" is a gas stove, "Pressure Cookers > Outer Lid" a pressure cooker.
+    var parts = (p.category || "").split(">").map(function (s) { return s.trim(); }).filter(Boolean);
+    var t = parts.filter(function (s) { return !/^(cookware|cooking appliances|kitchen appliances|appliances|accessories|kitchen tools|food preparation|breakfast and snacks|hard anodised|non-?stick|stainless steel|tri-?ply|cast iron|aluminium|cookware combo|.*\\boffers?)$/i.test(s); })[0] || parts.pop() || "product";
+    return /s$/i.test(t) && !/ss$/i.test(t) ? t.replace(/s$/i, "").toLowerCase() : t.toLowerCase();
+  }
+  function greeting() {
+    if (!pageProduct) return cfg.greeting;
+    return "Hi! Looking at the **" + niceName(pageProduct.title, pageProduct.category) + "**? I can tell you if it suits your family and your stove, compare it with similar ones, or help with anything else. Type, or tap the mic to talk.";
+  }
+  function starters() {
+    if (!pageProduct) return ["Which pressure cooker for a family of 4?", "Best gas stove under ₹5000", "Induction cooktops", "Mixer grinder suggestions"];
+    var cookware = COOKWARE.test(pageProduct.title + " " + (pageProduct.category || ""));
+    return [cookware ? "Does this work on induction?" : "Is this good for daily use?",
+      cookware ? "Is this the right size for my family?" : "How long is the warranty on this?",
+      "Show me similar options", "Is there a better deal on something like this?"];
+  }
+
   function renderAll() {
     msgsEl.innerHTML = "";
-    bubble("assistant", cfg.greeting);
+    bubble("assistant", greeting());
     history.forEach(function (m, i) {
       if (!m.old && i > 0 && history[i - 1].old) {
         var line = document.createElement("div");
@@ -618,12 +743,12 @@
       cards(m.cards);
     });
     renderChips();
+    welcomeBack();
   }
 
-  function renderChips() {
+  function setChips(list) {
     chipsEl.innerHTML = "";
-    if (history.length) return;
-    ["Which pressure cooker for a family of 4?", "Best gas stove under ₹5000", "Induction cooktops", "Mixer grinder suggestions"].forEach(function (q) {
+    list.forEach(function (q) {
       var b = document.createElement("button");
       b.className = "chip";
       b.textContent = q;
@@ -631,8 +756,93 @@
       chipsEl.appendChild(b);
     });
   }
+  function renderChips() {
+    chipsEl.innerHTML = "";
+    // A product page starts a new topic even after an earlier chat.
+    if (pageProduct ? context().length : history.length) return;
+    setChips(starters());
+  }
 
-  function setStatus(t) { statusEl.textContent = t || ""; }
+  // How a person would say the product's name: "Prestige Nakshatra Plus
+  // pressure cooker", not the store's full listing title.
+  var DESCRIBES = /^(flat|induction|aluminium|aluminum|stainless|steel|hard|anodised|anodized|inner|outer|gas|spillage|pressure|non-stick|nonstick|glass|mixer|juicer|cooker|kadai|tawa|fry|deep|with|and|for|electric|kettle|triply|tri-ply|cookware|set|combo)$/i;
+  function niceName(title, category) {
+    var ws = shortName(title).split(/\s+/), out = [];
+    for (var i = 0; i < ws.length && out.length < 5; i++) { if (i > 0 && DESCRIBES.test(ws[i])) break; out.push(ws[i]); }
+    // "Prestige Hard Anodised Concave Tawa": the name starts with what it's made of.
+    if (out.length < 2) out = ws.slice(0, 5);
+    var name = out.join(" ").replace(/\s+\d+(\.\d+)?$/, ""), kind = category ? kindOf({ category: category }) : ""; // "Kadai 24" (cm) -> "Kadai"
+    return kind && kind !== "product" && name.toLowerCase().indexOf(kind.split(" ")[0]) < 0 ? name + " " + kind : name;
+  }
+
+  // ---------- bringing a shopper back to what they liked ----------
+  // Back after a break: the last product recommended to them, with today's
+  // price from the website, and the saving when it's cheaper than when they saw it.
+  var welcomed = false;
+  function lastPick() {
+    for (var i = history.length - 1; i >= 0; i--) {
+      var m = history[i];
+      if (m.role === "assistant" && m.cards && m.cards.length) return m.cards[0];
+    }
+    return null;
+  }
+  function welcomeBack() {
+    if (welcomed || context().length || !history.length || !history[history.length - 1].old) return;
+    var c = lastPick();
+    if (!c || !c.url) return;
+    welcomed = true;
+    var at = c.v ? (c.pick >= 0 ? c.pick : 0) : -1;
+    var size = at >= 0 && c.v[at] ? c.v[at].l : null, was = size ? c.v[at].p : c.price;
+    fetch(cfg.server + "/api/product?url=" + encodeURIComponent(c.url))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (p) {
+        if (!p || !p.title || context().length) return;
+        var v = size ? p.variants.filter(function (x) { return x.label === size; })[0] : null;
+        var now = v ? v.price : p.price, mrp = v ? v.mrp : p.mrp, stock = v ? v.inStock : p.inStock;
+        var off = mrp > now ? Math.round((1 - now / mrp) * 100) : 0;
+        var name = niceName(p.title, p.category) + (size ? " (" + size + ")" : "");
+        var msg = "Welcome back! Last time you were looking at the **" + name + "**. " +
+          (!stock ? "It's out of stock right now; ask me and I'll find the closest one in stock."
+            : now && was && now < was ? "Good news: it's " + rupee(was - now) + " less than when you saw it, now " + rupee(now) + (off ? " (" + off + "% off)" : "") + "."
+            : now ? "It's " + rupee(now) + (off ? ", " + off + "% off," : "") + " today." : "");
+        bubble("assistant", msg);
+        var sizes = p.variants.length > 1 ? p.variants.map(function (x) { return { l: x.label, p: x.price, m: x.mrp, s: x.inStock, o: x.options }; }) : null;
+        cards([{ title: p.title, url: p.url, image: p.image, price: p.price, mrp: p.mrp, inStock: p.inStock, id: p.productId, v: sizes, pick: v ? p.variants.indexOf(v) : -1 }]);
+        setChips(["Tell me more about the " + name, "Show me options similar to the " + name]);
+      })
+      .catch(function () {});
+  }
+
+  // Quiet for a while after a recommendation (text chat only): offer help
+  // with deciding, once a visit, the way a showroom person would.
+  var nudgeTimer = null;
+  function scheduleNudge(c) {
+    clearTimeout(nudgeTimer);
+    if (ui.chatNudged || voiceMode || !c) return;
+    nudgeTimer = setTimeout(function () {
+      if (busy || voiceMode || ui.chatNudged || !panel.classList.contains("open") || document.hidden || input.value) return;
+      ui.chatNudged = true; saveUi();
+      var name = niceName(c.title, c.cat);
+      bubble("assistant", "Anything I can help you decide about the **" + name + "**? I can compare it with a similar one, or find you something cheaper.");
+      setChips(["Compare the " + name + " with a similar one", "Is there a cheaper option than the " + name + "?", "What's the warranty on the " + name + "?"]);
+    }, 45000);
+  }
+
+  function setStatus(t) { statusEl.textContent = t || ""; stageMsg.textContent = t || ""; }
+
+  // ---------- the cooker's mood ----------
+  var mood = "", cheerTimer;
+  function setMood(m) {
+    mood = m || "";
+    root.querySelectorAll(".panel .ck").forEach(function (c) { c.setAttribute("class", "ck " + mood); });
+  }
+  // A happy hop and whistle (added to cart, order placed), then back to what it was doing.
+  function cheer() {
+    var before = mood === "yay" ? "" : mood;
+    setMood("yay");
+    clearTimeout(cheerTimer);
+    cheerTimer = setTimeout(function () { if (mood === "yay") setMood(before); }, 1500);
+  }
 
   // ---------- speech output ----------
   // Browser voices range from near-human (Edge's "Natural" voices, Chrome's
@@ -641,6 +851,7 @@
   // so quality decides first and language only breaks ties.
   var ROBOTIC = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
   var voice = null;
+  var brokenVoices = {}; // network voices that failed in this visit (see browserSpeak)
   function pickVoice() {
     if (!canSpeak) return;
     var voices = speechSynthesis.getVoices();
@@ -650,6 +861,7 @@
     try { forced = localStorage.getItem("prestige-chat-voice") || forced; } catch (e) {}
     var score = function (v) {
       var s = 0;
+      if (brokenVoices[v.name]) s -= 2000; // failed in this visit
       if (forced && v.name.toLowerCase().indexOf(forced.toLowerCase()) >= 0) s += 1000;
       if (ROBOTIC.test(v.name)) s -= 500;
       if (/natural|neural/i.test(v.name)) s += 100;
@@ -725,47 +937,89 @@
 
   var audioQueue = [], playing = false, generation = 0;
 
+  // Chrome's browser voices have three faults that would leave the widget
+  // waiting forever with the mic off: an utterance it drops never says it
+  // ended (kept here so it isn't dropped), a network voice stops after about
+  // 15 s unless nudged, and sometimes it simply goes quiet without saying so.
+  // A network voice that fails is replaced by one on this device.
+  var utterances = [];
+  setInterval(function () {
+    if (canSpeak && speechSynthesis.speaking && voice && !voice.localService) { speechSynthesis.pause(); speechSynthesis.resume(); }
+  }, 10000);
   function browserSpeak(text, done) {
     if (!canSpeak) return done();
     pickVoice(); // cheap, and catches a voice just picked on /voices.html
-    var u = new SpeechSynthesisUtterance(text);
-    if (voice) u.voice = voice;
-    u.lang = (voice && voice.lang) || cfg.lang;
+    var u = new SpeechSynthesisUtterance(text), used = voice, over = false, quiet = 0, watch;
+    utterances.push(u);
+    function end(retry) {
+      if (over) return;
+      over = true;
+      clearInterval(watch);
+      utterances = utterances.filter(function (x) { return x !== u; });
+      if (retry) browserSpeak(text, done);
+      else done();
+    }
+    if (used) u.voice = used;
+    u.lang = (used && used.lang) || cfg.lang;
     u.rate = 1.02;
-    u.onend = u.onerror = function () { done(); };
+    u.onend = function () { end(false); };
+    u.onerror = function (e) {
+      var why = (e && e.error) || "";
+      if (used && !used.localService && !/interrupted|canceled/.test(why) && !brokenVoices[used.name]) {
+        brokenVoices[used.name] = 1;
+        return end(true);
+      }
+      end(false);
+    };
+    // Quiet for over a second without saying it finished: it has finished.
+    watch = setInterval(function () {
+      if (!speechSynthesis.speaking && !speechSynthesis.pending) { if (++quiet >= 3) end(false); }
+      else quiet = 0;
+    }, 400);
     speechSynthesis.speak(u);
   }
 
+  // The voice service gets 8 s to answer; after that the browser voice reads the sentence.
   function fetchAudio(text) {
+    var ac = window.AbortController ? new AbortController() : null;
+    var timer = ac && setTimeout(function () { ac.abort(); }, 8000);
     return fetch(cfg.server + "/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: text }),
+      signal: ac ? ac.signal : undefined,
     }).then(function (r) {
       if (!r.ok) throw new Error("tts " + r.status);
       return r.blob();
-    }).then(function (b) { return URL.createObjectURL(b); });
+    }).then(function (b) { clearTimeout(timer); return URL.createObjectURL(b); },
+      function (e) { clearTimeout(timer); throw e; });
   }
 
   function playNext() {
     if (playing || !audioQueue.length) return;
     playing = true;
-    var item = audioQueue.shift(), gen = generation;
+    var item = audioQueue.shift(), gen = generation, finished = false, fellBack = false;
+    // Each sentence finishes once, however it ends (played, failed, or read by the browser voice).
     var finish = function () {
-      if (gen !== generation) return;
+      if (finished || gen !== generation) return;
+      finished = true;
       playing = false;
       speakQueue--;
       if (item.onDone) item.onDone();
       playNext();
     };
+    var fallBack = function () {
+      if (fellBack || finished || gen !== generation) return;
+      fellBack = true;
+      browserSpeak(item.text, finish);
+    };
     item.audio.then(function (url) {
       if (gen !== generation) return;
-      player.onended = player.onerror = function () { URL.revokeObjectURL(url); finish(); };
+      player.onended = function () { URL.revokeObjectURL(url); finish(); };
+      player.onerror = function () { URL.revokeObjectURL(url); fallBack(); };
       player.src = url;
       return player.play();
-    }).catch(function () {
-      if (gen === generation) browserSpeak(item.text, finish);
-    });
+    }).catch(fallBack);
   }
 
   function speak(text, onDone) {
@@ -801,17 +1055,42 @@
   // reply is dropped, and their words, first ones included, become the next
   // question once they pause.
   var STOP_WORDS = /\b(stop|wait|hold on|one (sec|second|minute)|excuse me|sorry|no no|ruko|ruk|ruko na|bas|suno|suniye|sunie|ek (minute|second)|arre|nahi nahi|hello)\b|रुको|रुकिए|बस|सुनो|सुनिए/i;
+  // The same word however the recognizer or the reply writes it ("5 L" / "5 litre", "Rs" / "rupees").
+  var SAME = { l: "litre", liter: "litre", liters: "litre", litres: "litre", ltr: "litre", rs: "rupees", rupee: "rupees", percent: "%", w: "watt", watts: "watt" };
   var words = function (t) {
-    return (t || "").toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+    return (t || "").toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/(\d)([a-z])/g, "$1 $2").replace(/[^\p{L}\p{N}.\s]/gu, " ").replace(/\.(\s|$)/g, " ")
+      .split(/\s+/).filter(Boolean).map(function (x) { return SAME[x] || x; });
   };
+  // Whether words heard while the assistant speaks are the customer, not the
+  // assistant's own voice coming back through the mic. The echo is never word
+  // perfect (a misheard word or two), so it's judged by share: the customer
+  // when at least half the words are new. A stop word ("wait", "sorry") counts
+  // only when the reply itself doesn't say it.
   function isCustomer(heard, replyText) {
     var w = words(heard);
     if (!w.length) return false;
-    if (STOP_WORDS.test(heard)) return true;
-    var said = {};
-    words(speakable(replyText)).forEach(function (x) { said[x] = 1; });
+    var spoken = speakable(replyText || "");
+    var stop = heard.match(STOP_WORDS);
+    if (stop && !new RegExp("\\b" + stop[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(spoken)) return true;
+    var sw = words(spoken), said = {}, pairs = {};
+    sw.forEach(function (x, i) { said[x] = 1; if (i) pairs[sw[i - 1] + " " + x] = 1; });
     var fresh = w.filter(function (x) { return !said[x]; });
-    return fresh.length >= 3 || (w.length >= 2 && fresh.length / w.length >= 0.6);
+    if (fresh.length >= 2 && fresh.length / w.length >= 0.5) return true;
+    // An echo repeats the reply's words in order; a customer reuses a few of
+    // its words ("the steel one in 5 litre") in an order of their own.
+    var newPairs = 0;
+    for (var i = 1; i < w.length; i++) if (!pairs[w[i - 1] + " " + w[i]]) newPairs++;
+    return fresh.length >= 1 && w.length >= 3 && newPairs / (w.length - 1) >= 0.6;
+  }
+  // Just after the voice stops, only a near-exact run of its own words is
+  // echo; an answer that reuses its words ("on gas please") is the customer.
+  function isEchoRun(heard, replyText) {
+    var w = words(heard), sw = words(speakable(replyText || "")), said = {}, pairs = {};
+    if (w.length < 3) return false;
+    sw.forEach(function (x, i) { said[x] = 1; if (i) pairs[sw[i - 1] + " " + x] = 1; });
+    var fresh = 0, newPairs = 0;
+    for (var i = 0; i < w.length; i++) { if (!said[w[i]]) fresh++; if (i && !pairs[w[i - 1] + " " + w[i]]) newPairs++; }
+    return fresh / w.length <= 0.25 && newPairs / (w.length - 1) <= 0.25;
   }
   function startBarge() {
     if (!canListen || !voiceMode || barge) return;
@@ -919,6 +1198,8 @@
   // A turn that has just been sent, so words that follow at once can join it
   // instead of becoming a question of their own.
   var lastTurn = null; // { text }
+  // The reply just spoken, so its echo right after isn't taken as the customer.
+  var echoOf = null; // { text, until }
 
   // Sends what they've said so far, asking the server whether they're done.
   // ready resolves to "done" (the answer is streaming), "more" or "error".
@@ -927,7 +1208,7 @@
     p.ready = fetch(cfg.server + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, turnCheck: true }),
+      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), turnCheck: true }),
       signal: p.aborter ? p.aborter.signal : undefined,
     }).then(async function (res) {
       if (!res.ok || !res.body) return "error";
@@ -960,6 +1241,8 @@
       clearTimeout(t.prepTimer);
       clearTimeout(t.endTimer);
       if (t.prep && t.prep.p !== ready) t.prep.p.drop();
+      // The answer handed on now belongs to send(); cancel() mustn't stop it.
+      if (ready) t.prep = null;
       commit(full(), ready || null);
     }
     function prepare() {
@@ -1038,6 +1321,7 @@
     listening = turn;
     micBtn.classList.add("live");
     setStatus("Listening… take your time");
+    setMood("listen");
     function close() {
       turn.done = true;
       clearTimeout(turn.idle);
@@ -1061,8 +1345,13 @@
       setVoiceMode(false);
     };
     turn.cancel = function () { turn.ender.cancel(); close(); };
-    // Nothing said at all for a while: put the mic away.
-    turn.idle = setTimeout(turn.finish, 15000);
+    // Nothing said for a whole minute: put the mic away, and say so.
+    turn.idle = setTimeout(function () {
+      if (turn.text) return turn.ender.finishNow();
+      turn.cancel();
+      setVoiceMode(false);
+      setStatus("The mic went to sleep after a quiet minute. Tap it to talk again.");
+    }, 60000);
     function run() {
       if (turn.done) return;
       var rec = new SR();
@@ -1074,6 +1363,9 @@
       rec.onresult = function (e) {
         var now = "";
         for (var i = 0; i < e.results.length; i++) now += e.results[i][0].transcript + " ";
+        // The tail of the assistant's own voice, heard just after it stopped: ignore it.
+        // Only a run of its words counts; a short answer ("gas", "haan") always gets through.
+        if (!before && echoOf && Date.now() < echoOf.until && isEchoRun(now, echoOf.text)) return;
         turn.text = (before + " " + now).replace(/\s+/g, " ").trim();
         input.value = turn.text;
         clearTimeout(turn.idle);
@@ -1096,7 +1388,9 @@
   function setVoiceMode(on) {
     voiceMode = on;
     if (micBtn) micBtn.classList.toggle("live", on);
+    panel.classList.toggle("voice", on);
     if (!on) {
+      if (!busy) setMood("");
       if (listening) listening.cancel();
       if (recognition) { recognition.onend = recognition.onresult = null; try { recognition.abort(); } catch (e) {} recognition = null; }
       stopBarge();
@@ -1170,6 +1464,7 @@
     busy = true;
     sendBtn.disabled = true;
     chipsEl.innerHTML = "";
+    clearTimeout(nudgeTimer);
     var resumed = history.length && history[history.length - 1].old;
     history.push({ role: "user", content: text });
     save();
@@ -1177,12 +1472,13 @@
     var userEl = resumed ? [].slice.call(msgsEl.querySelectorAll(".m.user")).pop() : bubble("user", text);
 
     var el = bubble("assistant", "");
-    el.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+    el.innerHTML = '<span class="thinking">' + cooker("think") + "</span>";
     setStatus(mode === "voice" ? "Thinking…" : "");
+    setMood("think");
 
     var shouldSpeak = mode === "voice" || speakReplies;
     // The reply text, then optionally \u001e + JSON product cards at the very end.
-    var raw = "", full = "", found = null, gated = false, spokenUpTo = 0, spokenBefore = "", streamDone = false, stopped = false, joined = false, sentAt = Date.now();
+    var raw = "", full = "", found = null, gated = false, failed = false, spokenUpTo = 0, spokenBefore = "", streamDone = false, stopped = false, joined = false, sentAt = Date.now();
     var aborter = ready ? ready.aborter : window.AbortController ? new AbortController() : null;
     var me = {
       // Everything read aloud so far, including words said before a lookup
@@ -1224,7 +1520,10 @@
       if (stopped || current !== me) return;
       if (streamDone && speakQueue === 0) {
         current = null;
+        // The voice may still be in the room for a moment after it stops.
+        echoOf = { text: me.text(), until: Date.now() + 2500 };
         setStatus("");
+        setMood("");
         if (voiceMode) listen();
       }
     }
@@ -1238,6 +1537,7 @@
       if (clear >= 0) { spokenBefore += " " + full.slice(0, spokenUpTo); raw = raw.slice(clear + 1); spokenUpTo = 0; }
       full = raw.split("\u001e")[0];
       el.innerHTML = md(full);
+      if (full && mood !== "talk") setMood("talk");
       msgsEl.scrollTop = msgsEl.scrollHeight;
       speakReady(false);
     }
@@ -1250,10 +1550,10 @@
         var res = await fetch(cfg.server + "/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified }),
+          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl() }),
           signal: aborter ? aborter.signal : undefined,
         });
-        if (!res.ok || !res.body) full = (await res.text()) || "Sorry, something went wrong. Please try again.";
+        if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; }
         else { reader = res.body.getReader(); dec = new TextDecoder(); }
       }
       if (reader) {
@@ -1266,7 +1566,9 @@
         }
       }
     } catch (e) {
-      if (!stopped) full = "Sorry, I couldn't connect. Please check your internet and try again.";
+      // Cancelled because the customer carried on talking: stop quietly, it's not an error.
+      if (e && e.name === "AbortError") stopped = true;
+      else if (!stopped) { full = "Sorry, I couldn't connect. Please check your internet and try again."; failed = true; }
     }
 
     if (stopped && joined) {
@@ -1277,6 +1579,7 @@
       if (history.length && history[history.length - 1].role === "user") history.pop();
       save();
       busy = false;
+      if (mood !== "listen") setMood("");
       if (current === me) current = null;
       return;
     }
@@ -1290,6 +1593,7 @@
         save();
       }
       busy = false;
+      if (mood !== "listen") setMood("");
       sendBtn.disabled = !input.value.trim();
       if (current === me) current = null;
       return;
@@ -1301,6 +1605,7 @@
       history.pop();
       save();
       busy = false;
+      setMood("");
       sendBtn.disabled = !input.value.trim();
       streamDone = true;
       var wasVoice = voiceMode;
@@ -1323,8 +1628,14 @@
     if (cut >= 0) try { found = JSON.parse(raw.slice(cut + 1)); } catch (e) {}
     el.innerHTML = md(full);
     cards(found);
+    if (found && found.length && mode !== "voice" && !failed) scheduleNudge(found[0]);
     msgsEl.scrollTop = msgsEl.scrollHeight;
-    history.push(found ? { role: "assistant", content: full, cards: found } : { role: "assistant", content: full });
+    // An error message isn't part of the conversation: it's shown, not
+    // spoken (the mic would hear it) and not sent back to the assistant.
+    if (failed) {
+      shouldSpeak = false;
+      history.pop();
+    } else history.push(found ? { role: "assistant", content: full, cards: found } : { role: "assistant", content: full });
     save();
     busy = false;
     sendBtn.disabled = !input.value.trim();
@@ -1332,6 +1643,7 @@
     if (shouldSpeak) speakReady(true);
     else {
       if (current === me) current = null;
+      setMood("");
       if (voiceMode) listen();
       else setStatus("");
     }
@@ -1340,7 +1652,7 @@
   // ---------- events ----------
   launcher.onclick = function () {
     var open = panel.classList.toggle("open");
-    launcher.innerHTML = icon(open ? "close" : "chat");
+    launcher.innerHTML = open ? icon("close") : cooker();
     launcher.classList.toggle("open", open);
     ui.open = open; ui.resume = false; saveUi();
     nudge.classList.remove("on");
@@ -1424,6 +1736,7 @@
   };
   input.oninput = function () {
     sendBtn.disabled = busy || !input.value.trim();
+    clearTimeout(nudgeTimer);
     // Starting to type while the assistant is talking: stop talking, switch to text.
     // (Words the mic hears are put in the box by code, which fires no input event.)
     if (input.value) {
@@ -1440,6 +1753,20 @@
     sendBtn.disabled = true;
     send(t, "text");
   };
+
+  // The mascot: a smiling Prestige cooker. Its class (listen, think, talk, yay) sets the animation.
+  function cooker(cls) {
+    return '<svg class="ck ' + (cls || "") + '" viewBox="-4 -10 108 108" aria-hidden="true">' +
+      '<circle class="rg" cx="50" cy="62" r="44" fill="none" stroke="#1D9E75" stroke-width="3"/>' +
+      '<circle class="sm" cx="50" cy="4" r="6" fill="#c9c9cc"/><circle class="sm s2" cx="43" cy="4" r="5" fill="#c9c9cc"/><circle class="sm s3" cx="57" cy="4" r="5.5" fill="#c9c9cc"/>' +
+      '<g class="bd"><g class="lid">' +
+      '<rect class="wh" x="44" y="14" width="12" height="15" rx="3" fill="#444441"/>' +
+      '<path d="M14 45 Q50 21 86 45 Z" fill="#8d8d92"/><rect x="83" y="39" width="18" height="7" rx="3.5" fill="#2c2c2a"/></g>' +
+      '<rect x="18" y="45" width="64" height="42" rx="10" fill="#c9c9cc"/><rect x="14" y="83" width="72" height="7" rx="3.5" fill="#6b6b70"/>' +
+      '<ellipse class="eye" cx="40" cy="62" rx="4" ry="5" fill="#2c2c2a"/><ellipse class="eye" cx="60" cy="62" rx="4" ry="5" fill="#2c2c2a"/>' +
+      '<path d="M43 73 Q50 79 57 73" fill="none" stroke="#2c2c2a" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<circle cx="31" cy="71" r="3.5" fill="#f0997b"/><circle cx="69" cy="71" r="3.5" fill="#f0997b"/></g></svg>';
+  }
 
   function icon(name) {
     var p = {

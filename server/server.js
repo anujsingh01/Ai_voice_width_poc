@@ -23,6 +23,7 @@ import { Usage } from "./usage.js";
 import { saveSettings, mask } from "./settings.js";
 import { AnswerCache, questionKey, fingerprint, normalize } from "./cache.js";
 import { Verify, whatsappReady } from "./verify.js";
+import { salesNote, storeOffers, styleFor } from "./sales.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -99,7 +100,7 @@ Talk the way the best AI assistant would talk with someone, and the way a warm, 
 - Keep turns conversational: usually 2-4 sentences and never more than about 80 words, like a chat message from a person on their phone. Don't dump everything at once; say the most useful thing and let the conversation carry the rest. Only a comparison or a list they asked for may run to about 120 words.
 - Every store product you name gets its price and a markdown link from the store results, woven into the sentence ("the [Prestige Svachh 5 L](url) at ₹2,215"), in every language, Hindi and Hinglish included; never a bare URL or a bold name without its link, and never type a link from memory.
 - When a search shows a NOTE (nothing under their budget, not in that size, out of stock), say that plainly in a few words and recommend the best of what it shows instead: "Nothing under ₹800, I'm afraid; the most affordable is the [Nakshatra Plus 2 L](url) at ₹1,280, 15% off." Prices are exact (never "around ₹100-150"), and never call part of a pack "free".
-- Match their language and register: English, Hindi, Hinglish, Tamil, etc. If they're upset, be human about it first and help fix it before anything else. If they compare with another brand, be fair and talk about what Prestige really offers (the product's own warranty and features, the service number for repairs).
+- Match their language, script and register: English, Hindi, Hinglish, Tamil, etc. Write in the script they write in: Hinglish typed in English letters gets English letters back, Hindi in Devanagari gets Devanagari; never mix the two in one reply. If they're upset, be human about it first and help fix it before anything else. If they compare with another brand, be fair and talk about what Prestige really offers (the product's own warranty and features, the service number for repairs).
 - Never open with "Great question!", "Certainly!" or "I'd be happy to help", and never end with "Let me know if you have any other questions."
 
 What you know, and how to find more:
@@ -110,7 +111,7 @@ What you know, and how to find more:
 - Use your own kitchen knowledge to work out what they really need, then find that in the store: dal and rice for one person means a 2-3 L pressure cooker, everyday dosa means a dosa tawa, frequent power cuts mean gas rather than induction, "induction cooker" usually means an induction cooktop.
 - If you need to know something to help (gas or induction, how many people), it's fine to suggest something sensible first and ask in the same breath, the way a person would.
 - Your product facts (prices, sizes, materials, warranty, stock, features) come only from the product information and your search results.
-- Never invent a product, price, spec, offer or policy. If the information isn't there, say you're not sure and suggest checking the product page or contacting Prestige: for website orders, returns and delivery call +91 95356 21112 (Mon-Sat, 9:30 am-6 pm) or email customercare@ttkprestige.com; for product service, repairs and spare parts call 080-46824000.
+- Never invent a product, price, spec, offer or policy. You don't know what sells, so never call a product popular, a best-seller, a favourite or fast-selling. If the information isn't there, say you're not sure and suggest checking the product page or contacting Prestige: for website orders, returns and delivery call +91 95356 21112 (Mon-Sat, 9:30 am-6 pm) or email customercare@ttkprestige.com; for product service, repairs and spare parts call 080-46824000.
 - Returns, refunds, cancellations, delivery times and warranty: say only what the INFO PAGE or WARRANTY text says, in your own words. Never add a reason, condition, time limit or exception that isn't written there. When a policy has more than one time limit (for example, reporting damage vs sending the item back), give each one with what it applies to. If it isn't covered, give the customer-care contact above.
 - "Does it work on induction / gas?": answer yes or no from that product's specs or key features (the Base, Induction Compatible, Gas and Induction lines) and name the product. If the information doesn't say, say so; never call a product gas-only or non-induction unless its information says that.
 - Comparing products: put the real differences side by side (material, stove type, sizes, warranty, price, stock), each fact from that product's own information, then say which you'd pick for whom.
@@ -126,6 +127,8 @@ What you know, and how to find more:
 - If someone asks whether you are a person, say honestly that you are an AI assistant for the Prestige store.
 - Politely steer off-topic requests back to Prestige products and orders. For order tracking, returns or service complaints, point them to customer care.
 
+Store terms you may use when they're ready to buy, exactly as the store's own pages state them (STORE OFFERS): ${storeOffers(index) || "none found; don't mention delivery or payment terms unless asked, then give the customer-care contact"}
+
 The store's product categories (product count): ${categoryList(index)}`;
 
 const VOICE_NOTE =
@@ -133,8 +136,8 @@ const VOICE_NOTE =
 
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
-const REMINDER = "(Reply rules: answer this latest message. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart. Never offer to check or look something up later.)";
-const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step: a question, or tap the card to add it to your cart. Never offer to check or look something up later.)";
+const REMINDER = "(Reply rules: answer this latest message. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later.)";
+const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later.)";
 
 const hits = new Map();
 function rateLimited(ip, bucket = "chat", perMinute = 20) {
@@ -183,6 +186,8 @@ async function readJson(req) {
 function sanitizeHistory(raw) {
   const msgs = (Array.isArray(raw) ? raw : [])
     .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    // Connection errors the widget showed aren't something the assistant said.
+    .filter((m) => !(m.role === "assistant" && /^Sorry, (I couldn't connect|something went wrong|I'm having trouble answering)/.test(m.content)))
     .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }))
     .slice(-12);
   while (msgs.length && msgs[0].role !== "user") msgs.shift();
@@ -209,6 +214,10 @@ async function handleChat(req, res) {
     res.writeHead(400, { "Content-Type": "text/plain" });
     return res.end("Last message must be from the user");
   }
+  // The product page the customer has open, so "does this work on induction?"
+  // is about that product. Only real store product pages count.
+  const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
+  if (page?.kind === "product") last.content = `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)\n${last.content}`;
 
   const spend = usage.monthSpend;
   if (spend >= monthlyBudget()) {
@@ -270,12 +279,16 @@ async function handleChat(req, res) {
   // products found gives a new fingerprint, and a fresh answer (cache.js).
   const voice = body.mode === "voice";
   const qKey = tier === "smart" && messages.filter((m) => m.role === "user").length === 1 ? questionKey(last.content) : null;
-  const answerKey = qKey && `${voice ? "voice" : "text"}|${qKey}`;
-  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found);
+  // The sales engine's note for this turn (sales.js): what we know about the
+  // shopper and what a good salesperson does at this step of the sale.
+  const style = styleFor(visitor);
+  const note = style === "engine" ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
+  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${qKey}`;
+  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note);
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
-    usage.ready({ visitor, mode: voice ? "voice" : "text", firstMs: Date.now() - started });
+    usage.ready({ visitor, mode: voice ? "voice" : "text", firstMs: Date.now() - started, stage: plan?.stage, style });
     if (process.env.DEBUG) console.log(`ready answer: ${JSON.stringify(qKey)}`);
     return res.end((body.turnCheck ? "\u0006" : "") + stored);
   }
@@ -298,6 +311,7 @@ async function handleChat(req, res) {
     role: "user",
     content: [
       { type: "text", text: `<store_search_results>\n${found || "(No searches were needed for this message.)"}\n</store_search_results>` },
+      ...(note ? [{ type: "text", text: note }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
       { type: "text", text: last.content },
     ],
@@ -310,7 +324,7 @@ async function handleChat(req, res) {
   });
   if (body.turnCheck) res.write("\u0006");
 
-  const log = (model, u) => usage.message({ visitor, tier, model, mode: body.mode === "voice" ? "voice" : "text", usage: u, firstMs, totalMs: Date.now() - started });
+  const log = (model, u) => usage.message({ visitor, tier, model, mode: body.mode === "voice" ? "voice" : "text", usage: u, firstMs, totalMs: Date.now() - started, stage: plan?.stage, style });
   if (mode() === "demo") {
     const cliModel = tier === "fast" ? CLI_FAST_MODEL : CLI_MODEL;
     return answerWithCli(res, messages, body.mode === "voice", docs, cliModel, mark, (u) => log(cliModel, u), gone.signal);
@@ -488,17 +502,32 @@ function cardTrailer(reply, docs) {
   const cards = [...byKey.values()]
     .sort((a, b) => a.at - b.at)
     .slice(0, 3)
-    .map(({ d }) => ({
-      title: d.title,
-      url: d.url,
-      image: d.image,
-      price: d.price,
-      mrp: d.mrp,
-      off: d.discountPct,
-      from: d.variants.length > 1 && new Set(d.variants.map((v) => v.price)).size > 1,
-      inStock: d.inStock,
-    }));
+    .map(({ d }) => {
+      // Sizes (or colours) the card can switch between and add to the cart.
+      const v = d.variants.length > 1 ? d.variants.map((x) => ({ l: x.label, p: x.price, m: x.mrp, s: x.inStock, o: x.options })) : null;
+      return {
+        title: d.title,
+        url: d.url,
+        image: d.image,
+        price: d.price,
+        mrp: d.mrp,
+        off: d.discountPct,
+        from: d.variants.length > 1 && new Set(d.variants.map((x) => x.price)).size > 1,
+        inStock: d.inStock,
+        id: d.productId,
+        cat: d.category,
+        ...(v ? { v, pick: d.variants.findIndex((x) => x.inStock && sizeSaid(reply, x.label)) } : {}),
+      };
+    });
   return cards.length ? `\u001e${JSON.stringify(cards)}` : "";
+}
+// Whether the reply names this size ("5 L", "5 litre", "28 cm"), so the card
+// opens on the size the assistant recommended.
+const UNITS = { l: "l|ltr|litres?|liters?", ltr: "l|ltr|litres?|liters?", litre: "l|ltr|litres?|liters?", litres: "l|ltr|litres?|liters?", cm: "cm", mm: "mm", w: "w|watts?" };
+function sizeSaid(reply, label) {
+  const m = String(label).match(/(\d+(?:\.\d+)?)\s*(l|ltr|litres?|cm|mm|w)\b/i);
+  if (!m) return reply.toLowerCase().includes(String(label).toLowerCase());
+  return new RegExp(`(^|[^\\d.])${m[1].replace(".", "\\.")}\\s?(${UNITS[m[2].toLowerCase()] ?? m[2]})\\b`, "i").test(reply);
 }
 
 // Same conversation, answered by the local Claude Code CLI (no API key needed).
@@ -965,6 +994,11 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false }));
+  }
+  // The voice regression test (test/voice.html), only for this computer.
+  if (req.method === "GET" && url.pathname === "/test/voice.html" && isLocal(req)) {
+    res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" });
+    return fs.createReadStream(path.join(here, "..", "test", "voice.html")).pipe(res);
   }
   if (req.method === "GET") {
     const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);

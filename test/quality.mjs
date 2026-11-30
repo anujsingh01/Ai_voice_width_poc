@@ -3,7 +3,8 @@
 //   npm run quality                      # against http://localhost:3030
 //   npm run quality -- http://host:port
 //   npm run quality -- http://localhost:3030 cooker-4,gift   # only these questions
-// Checks: product answers recommend a product and end with a next step (sales), links are real store pages, every ₹ price matches a linked product,
+// Checks: product answers recommend a product and end with a next step (sales), it never re-asks what the
+// shopper said (noReask) and closes when they'll buy (close), links are real store pages, every ₹ price matches a linked product,
 // out-of-stock products are called out, no "all/most models" claims, only the
 // real customer-care numbers, no stock bot phrases, and replies stay short.
 // Answers and flags go to data/quality/<time>.json for a person to read.
@@ -25,16 +26,21 @@ const BRAND_CLAIM = /\ball (the |of the |our )?(prestige |[a-z]+ ){0,4}(pans|coo
 const RANGE_CLAIM = /\b(all|most|every one) (of )?(our |the |prestige |these |its )?(svachh |nakshatra |popular |deluxe )?(cookers|models|products|variants|sizes|range|stoves|ones)\b|\bmost of them\b|\ball of them\b/i;
 
 const prices = (d) => [d.price, d.mrp, ...(d.variants ?? []).flatMap((v) => [v.price, v.mrp])].filter(Boolean);
+// Amounts written in the store's policy pages (cash on delivery ₹500-₹10,000, free delivery above ₹500).
+const POLICY_AMOUNTS = new Set(catalog.filter((d) => d.kind !== "product").flatMap((d) => [...JSON.stringify(d).matchAll(/(?:₹|Rs\.?)\s?(\d[\d,]*)/g)].map((m) => Number(m[1].replace(/,/g, "")))));
+// A greeting, or a customer who is leaving for now: no product or next step needed.
+const GREETING = /^\s*(hi|hello|hey|namaste|hii+)\b[\s!.]*$/i;
+const LEAVING = /\b(think about it|just browsing|just looking|sochta|sochti|baad mein|later)\b/i;
 const fullyOut = (d) => d.kind === "product" && !d.inStock && !(d.variants ?? []).some((v) => v.inStock);
 
-function check(reply, turns, voice, sell) {
+function check(reply, turns, voice, sell, turn) {
   const flags = [];
   // Sales: a product question should end with a recommendation and a next step.
-  if (sell) {
+  if (sell && !GREETING.test(turn) && !LEAVING.test(turn)) {
     const recommends = voice ? /₹|rupees?|रुपये/i.test(reply) : /\]\(https:\/\/shop\.ttkprestige\.com\/[^)]+\)/.test(reply);
     if (!recommends) flags.push("sales: no product recommended");
     const end = reply.trim().split(/(?<=[.!?।])\s+/).slice(-2).join(" ");
-    if (!/\?|cart|add it|tap the|checkout|let me know|tell me|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए/i.test(end)) flags.push("sales: no next step at the end");
+    if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए/i.test(end)) flags.push("sales: no next step at the end");
   }
   const links = [...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0]);
   const linked = [];
@@ -43,7 +49,13 @@ function check(reply, turns, voice, sell) {
     if (!d) flags.push(`link not a store page: ${u}`);
     else linked.push(d);
   }
-  const allowed = new Set(linked.flatMap(prices));
+  const allowed = new Set([...linked.flatMap(prices), ...POLICY_AMOUNTS]);
+  // "only ₹75 more" or "about ₹9,180 in all": a difference or total of linked prices.
+  const own = linked.flatMap(prices);
+  for (const a of own) for (const b of own) if (a > b) allowed.add(a - b);
+  let sums = new Set([0]);
+  for (const d of new Set(linked)) sums = new Set([...sums, ...[...sums].flatMap((s) => prices(d).map((p) => s + p))]);
+  for (const s of sums) allowed.add(s);
   for (const t of turns) for (const m of t.matchAll(/(\d[\d,]{2,})/g)) allowed.add(Number(m[1].replace(/,/g, "")));
   for (const m of reply.matchAll(/₹\s?(\d[\d,]*)/g)) {
     const n = Number(m[1].replace(/,/g, ""));
@@ -64,6 +76,11 @@ function check(reply, turns, voice, sell) {
   if (BRAND_CLAIM.test(reply)) flags.push(`range claim: "${reply.match(BRAND_CLAIM)[0]}"`);
   if (STORE_CLAIM.test(reply)) flags.push(`store-wide claim: "${reply.match(STORE_CLAIM)[0]}"`);
   if (ROBOTIC.test(reply)) flags.push(`bot phrase: "${reply.match(ROBOTIC)[0]}"`);
+  // No sales data, so no popularity claims.
+  const POPULAR = /best[- ]?sell|customer favou?rite|flying off|most popular|top[- ]selling|fast[- ]selling|bestseller|sabse zyada bik/i;
+  if (POPULAR.test(reply)) flags.push(`popularity claim: "${reply.match(POPULAR)[0]}"`);
+  // The customer's script: English letters in, English letters out.
+  if (!/[\u0900-\u097F]/.test(turn) && /[\u0900-\u097F]/.test(reply) && /[a-z]{3}/i.test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) flags.push("mixed scripts (Devanagari in a reply to English letters)");
   const words = reply.split(/\s+/).filter(Boolean).length;
   if (voice) {
     if (/\]\(|https?:|\*\*|^\s*[-•]/m.test(reply)) flags.push("voice reply has links or formatting");
@@ -101,8 +118,13 @@ for (const [i, q] of questions.entries()) {
     messages.push({ role: "user", content: turn });
     const { reply, firstSec, totalSec } = await ask(messages, q.mode, visitor);
     messages.push({ role: "assistant", content: reply || "(empty)" });
-    replies.push({ turn, reply, firstSec, totalSec, ...check(reply, q.turns, q.mode === "voice", q.sell !== false) });
+    replies.push({ turn, reply, firstSec, totalSec, ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn) });
   }
+  // Sales engine: never ask again what the shopper already said, and close
+  // the sale (point to Add to cart) when they say they'll buy.
+  const lastReply = replies.at(-1);
+  if (q.noReask && /how many (people|members|of you)|kitne log|gas or induction|induction or gas|gas ya induction|what('s| is) your budget/i.test(lastReply.reply)) lastReply.flags.push("sales: asked again what the shopper already said");
+  if (q.close && !/cart|कार्ट/i.test(lastReply.reply)) lastReply.flags.push("sales: didn't close (no Add to cart) when they said they'd buy");
   const flags = replies.flatMap((r) => r.flags);
   results.push({ id: q.id, turns: replies, flags });
   console.log(`${flags.length ? "CHECK" : "ok   "}  ${q.id.padEnd(18)} ${replies.map((r) => `${r.firstSec}/${r.totalSec}s`).join(" ")}  ${flags.join(" | ")}`);

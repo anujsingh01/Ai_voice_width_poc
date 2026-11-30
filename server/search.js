@@ -286,6 +286,9 @@ const isPack = (d) =>
   /\bcombo\b|\bcombi\b|value pack|starter pack|\+\s*prestige|\b\d+\s*(?:pc|pcs|piece)s?\b/i.test(d.title) ||
   (/^Pressure Cookers/i.test(d.category ?? "") && /\d+(?:\.\d+)?\s*(?:l|ltr|litres?)\s*(?:,|\+|&)\s*\d+(?:\.\d+)?\s*(?:l|ltr|litres?)\b|\d\s*\+\s*\d/i.test(d.title));
 
+// On the site for under 45 days (data/first-seen.json, kept by the weekly scrape).
+export const isNew = (d) => !!d.firstSeen && Date.now() - Date.parse(d.firstSeen) < 45 * 86400e3;
+
 export function formatDoc(d, want = {}) {
   if (d.kind !== "product") return `INFO PAGE: ${d.title}\nURL: ${d.url}\n${d.text.slice(0, 1800)}`;
   const lines = [`PRODUCT: ${d.title.slice(0, 140)}`, `URL: ${d.url}`];
@@ -293,6 +296,9 @@ export function formatDoc(d, want = {}) {
   // "Popular Plus 5 L, 3 L" is two cookers for one price; say so, or the pack
   // price gets quoted for a single 3 L cooker.
   if (isPack(d)) lines.push("PACK: several items sold together; the price is for the whole pack, not for any one item in it.");
+  // The store's own offer collections ("Shubhutsav Offers"), read from the page's category.
+  if (/\boffers?\b/i.test(d.category ?? "")) lines.push(`OFFER: listed in the store's "${d.category.split(">")[0].trim()}" collection, an offer running on the website now.`);
+  if (isNew(d)) lines.push(`NEW: added to the store on ${new Date(d.firstSeen).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`);
   if (d.variants.length) {
     lines.push("OPTIONS:");
     for (const v of d.variants) {

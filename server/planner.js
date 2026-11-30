@@ -10,7 +10,17 @@ import { runTool, categoryList } from "./tools.js";
 export const plannerPrompt = (index) => `You plan product searches for the shopping assistant of the TTK Prestige online store (Indian kitchenware: pressure cookers, cookware, gas stoves, induction cooktops, mixer grinders, appliances).
 
 Read the chat, work out what the customer actually needs right now, and reply with JSON only, no other text:
-{"done":true,"searches":[{"query":"...","category":"...","material":"...","size_litres":0,"induction":true,"min_price":0,"max_price":0,"sort":"..."}],"policy":""}
+{"done":true,"searches":[{"query":"...","category":"...","material":"...","size_litres":0,"induction":true,"min_price":0,"max_price":0,"sort":"..."}],"policy":"","shopper":{"for":"","people":0,"stove":"","budget":0,"prefers":"","occasion":""},"stage":"","objection":""}
+
+What the salesperson knows about this shopper ("shopper"): only what the customer has said anywhere in the chat, never a guess. for: what they're shopping for ("pressure cooker", "gift"); people: how many they cook for; stove: "gas" or "induction"; budget: rupees; prefers: material, colour, brand line or feature they asked for ("stainless steel", "glass top"); occasion: "gift for mother", "new home", "wedding". Leave out what they haven't said.
+
+Where the sale is ("stage"), for the latest message:
+- "browsing": greeting, just looking, no product need yet.
+- "discover": wants a kind of product, but something that decides the choice is still unknown (family size for a cooker, gas or induction, budget for appliances).
+- "choose": the need is clear enough to recommend, or they're comparing or asking about products.
+- "objection": price too high, another brand is cheaper or better, a doubt about quality or delivery, or "I'll think about it". Then set "objection" to "price", "competitor", "doubt" or "think".
+- "ready": they're deciding to buy: "ok I'll take it", "theek hai", "done", "how do I order", "add it", "when will it be delivered", "is COD available" right after a recommendation.
+- "service": orders, returns, refunds, complaints, repairs, spare parts for something they own, policies.
 
 Has the customer finished? They talk by voice and the microphone sends their words whenever they pause, so a message can be only the first half of a sentence. Ask: could a person naturally stop talking right after these last words? If yes, "done": true, even when the message is short, vague or missing context ("hi", "yes", "5 litre", "on gas", "how much is it", "kitne ka hai", "I want a cooker for my mother", or an answer to the assistant's question). "done": false only when the last words can't end a sentence: it breaks off mid-phrase ("I want a cooker for my", "mujhe ek", "which is better, the", "the one which has"), ends on a joining word (and, or, but, because, with, aur, lekin, matlab), announces more without saying it ("I have two questions, first", "actually I was thinking"), or is only a filler or call for attention ("wait", "one second", "hmm", "suniye", "ek minute"). Then still plan for what they said so far.
 
@@ -28,14 +38,19 @@ How to plan:
 - Orders, returns, refunds, cancellation, delivery, payment, COD: put the topic in "policy" (e.g. "return damaged product"); add a product search only if they also ask about a product. Repairs and spare parts: search the part ("gasket 5 litre", "whistle").
 - "Too expensive", "something cheaper", "budget kam hai": the same kind of product with the same needs (size, stove), max_price just below the price the assistant last suggested, sort price_low_to_high.
 - "Just browsing", "what's popular", "show me something": one search for a popular everyday product (e.g. "Svachh pressure cooker 5 litre"), so the salesperson can show one.
+- New launches ("what's new", "latest products", "naya kya hai"): query "" (or the kind of product they named) with sort newest.
+- Offers: the store's running offer collections are the categories with "Offers" in their name in the list below. For "any offers?", "festive offers", "Diwali sale", also search that category (query "" or the kind of product they want, category set to that collection).
+- Needing two of a kind (a big cooker and a small one, cooker plus kadai) or a gift: also search "combo" or "set" of that kind, since packs come with their own discount.
+- Ready to buy: search the product they chose (by name and size), plus the natural add-on for it (spare gasket for that cooker's size, a tawa for a stove), so the salesperson can confirm it and offer one add-on.
 - Another brand ("Hawkins is cheaper"): search the Prestige product of that kind ("pressure cooker 5 litre"), so the salesperson can show what Prestige offers.
 - Greetings, thanks, off-topic or "are you human": {"done":true,"searches":[],"policy":""}.
 
 Store categories (product count): ${categoryList(index)}`;
 
-// The chat as plain text for the planner: the last few turns are enough.
+// The chat as plain text for the planner: the last ten turns, so what the
+// shopper said early on (family size, stove) is still remembered.
 export function plannerInput(messages) {
-  const turns = messages.filter((m) => m.role === "user" || m.role === "assistant").slice(-6);
+  const turns = messages.filter((m) => m.role === "user" || m.role === "assistant").slice(-10);
   const text = turns
     .map((m) => `${m.role === "user" ? "CUSTOMER" : "ASSISTANT"}: ${typeof m.content === "string" ? m.content : m.content.map((c) => c.text ?? "").join(" ")}`)
     .join("\n");
@@ -47,7 +62,15 @@ export function parsePlan(text) {
   if (!json) return null;
   try {
     const plan = JSON.parse(json[0]);
-    return { done: plan.done !== false, searches: Array.isArray(plan.searches) ? plan.searches.slice(0, 4) : [], policy: typeof plan.policy === "string" ? plan.policy : "" };
+    const STAGES = ["browsing", "discover", "choose", "objection", "ready", "service"];
+    return {
+      done: plan.done !== false,
+      searches: Array.isArray(plan.searches) ? plan.searches.slice(0, 4) : [],
+      policy: typeof plan.policy === "string" ? plan.policy : "",
+      shopper: plan.shopper && typeof plan.shopper === "object" ? plan.shopper : {},
+      stage: STAGES.includes(plan.stage) ? plan.stage : "",
+      objection: typeof plan.objection === "string" ? plan.objection : "",
+    };
   } catch {
     return null;
   }
@@ -63,7 +86,7 @@ export function runPlan(index, plan, latest = "") {
   const wantsOffers = /offer|deal|discount|sale\b|chhoot|chhut|chut\b|chhūt|छूट|ऑफर|डील|सेल|बचत|saving|off\b/i.test(latest);
   const wantsPower = /powerful|strongest|most power|high power|heavy[- ]duty|electricity|energy|bijli|power sav|low power|less power|kam power|kam bijli/i.test(latest);
   for (let s of plan.searches) {
-    if (!s || typeof s.query !== "string" || (!s.query.trim() && s.sort !== "discount_high_to_low")) continue;
+    if (!s || typeof s.query !== "string" || (!s.query.trim() && s.sort !== "discount_high_to_low" && s.sort !== "newest")) continue;
     s = { ...s };
     // Sort only when the customer asked for it: a budget ("under 6000") wants
     // the best product within it, and "750 watt mixer" wants 750 W, not the most powerful.

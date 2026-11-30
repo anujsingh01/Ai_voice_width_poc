@@ -64,6 +64,11 @@
       tile("Opened the chat", pct(t.openShare), num(t.opened) + (t.opened === 1 ? " visitor" : " visitors"));
       tile("Chatted", pct(t.chatShare), "plan assumed 2% (published range 1–3%)", true);
       tile("Replies per chat", t.messagesPerChat == null ? "–" : t.messagesPerChat, "plan assumed 5");
+      tile("Added to cart from the chat", num(t.carts), num(t.orders) + (t.orders === 1 ? " order" : " orders") + " placed in the chat's checkout");
+      var f = r.sales || {};
+      tile("Sales funnel", num(f.addedToCart || 0) + " of " + num(f.chatted || 0), "shoppers who chatted → " + num(f.recommended || 0) + " got a recommendation → " + num(f.readyToBuy || 0) + " said they'd buy → " + num(f.addedToCart || 0) + " added to cart from the chat");
+      var st = f.byStyle || {}, names = Object.keys(st);
+      if (names.length > 1) tile("Style test (cart adds per chat)", names.map(function (k) { return (k === "engine" ? "Sales engine " : "Plain ") + pct(st[k].chats ? st[k].addedToCart / st[k].chats : null); }).join(" · "), names.map(function (k) { return (k === "engine" ? "engine: " : "plain: ") + num(st[k].addedToCart) + " of " + num(st[k].chats) + " chats"; }).join(" · "));
       tile("Cost per chat", usd(t.costPerChat, 3), "plan assumed $0.043 (all on Sonnet)", true);
       tile("Replies by Haiku (cheap model)", pct(t.haikuShare), num(t.onHaiku) + " of " + num(t.messages));
       tile("WhatsApp check", num(t.verified) + " confirmed", num(t.askedToVerify) + " shoppers reached the free limit · " + num(t.codesSent) + " codes sent (about ₹" + (t.codesSent * 0.115 * 1.18).toFixed(0) + " at ₹0.115 + GST each)");
