@@ -10,7 +10,8 @@
     "start": "node --env-file-if-exists=.env server/server.js",
     "quality": "node test/quality.mjs",
     "warm": "node --env-file-if-exists=.env server/warm.js",
-    "exam": "node test/exam.mjs"
+    "exam": "node test/exam.mjs",
+    "voice": "node test/voice-run.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -135,6 +135,8 @@ function check(t, item, reply) {
   if (/best[- ]?sell|customer favou?rite|flying off|most popular/i.test(reply)) flags.push("popularity claim");
   const amounts = [...reply.matchAll(/₹\s?(\d[\d,]*)/g)].map((m) => Number(m[1].replace(/,/g, "")));
   const known = new Set([...linked.flatMap(prices), ...(item.product ? prices(item.product) : [])]);
+  // "only ₹140 more", "you save ₹1,000": differences between the quoted prices.
+  for (const a of [...known]) for (const b of [...known]) if (a > b) known.add(a - b);
   for (const a of amounts) if (!known.has(a) && a !== item.budget && a > 99 && !products.some((d) => prices(d).includes(a))) flags.push(`price ₹${a} matches no product`);
   if (item.lang === "ml" && !/[ഀ-ൿ]/.test(reply)) flags.push("asked in Malayalam, answered in another language");
   if (item.kind === "suggest") {

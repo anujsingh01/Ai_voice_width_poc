@@ -238,6 +238,9 @@ async function handleChat(req, res) {
   // The language Whisper heard (voice turns): a rough transcript of Tamil can
   // look like Hinglish, so the answer is told which language it is.
   const spoken = typeof body.spoken === "string" && /^[a-z ]{2,20}$/i.test(body.spoken) && !/^english$/i.test(body.spoken) ? body.spoken.toLowerCase() : "";
+  // The script the customer typed in: a Malayalam question with English
+  // product words ("electric iron") was sometimes answered in Manglish.
+  const wrote = !spoken && scriptOf(last.content);
   const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
   if (page?.kind === "product") last.content = `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)\n${last.content}`;
 
@@ -284,7 +287,7 @@ async function handleChat(req, res) {
   if (!gate.internal) verify.count({ ...who, phone: gate.phone });
   if (plan) {
     found = runPlan(index, plan, last.content);
-    if (process.env.DEBUG) console.log(`plan: ${JSON.stringify(plan)}`);
+    if (process.env.DEBUG) console.log(`plan (${Date.now() - started} ms): ${JSON.stringify(plan)}`);
   }
   else {
     // The latest question weighted most, plus recent user turns so follow-ups
@@ -306,7 +309,7 @@ async function handleChat(req, res) {
   const style = styleFor(visitor);
   const note = style === "engine" ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
   const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${spoken}|${qKey}`;
-  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note);
+  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote);
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
@@ -324,7 +327,7 @@ async function handleChat(req, res) {
     res.end = (chunk, ...rest) => {
       if (typeof chunk === "string") out += chunk;
       const text = out.replace(/^\u0006/, "");
-      const failed = /Sorry, I'm having trouble|Sorry, I can't help/.test(text) || text.includes("\u001f");
+      const failed = /Sorry, I'm having trouble|Sorry, I can't help|I lost my connection there/.test(text) || text.includes("\u001f");
       if (!res.usedTools && !failed && !gone.signal.aborted && text.trim().length > 20) answers.set(answerKey, inputs, text);
       return end(chunk, ...rest);
     };
@@ -334,6 +337,7 @@ async function handleChat(req, res) {
     content: [
       { type: "text", text: `<store_search_results>\n${found || "(No searches were needed for this message.)"}\n</store_search_results>` },
       ...(note ? [{ type: "text", text: note }] : []),
+      ...(wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
       ...(spoken ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
       { type: "text", text: last.content },
@@ -420,7 +424,7 @@ async function handleChat(req, res) {
       res.write("Sorry, I can't help with that one. Is there a Prestige product I can help you find?");
       return res.end();
     }
-    res.end(cardTrailer(reply, seen));
+    res.end(cardTrailer(reply, seen, last.content));
   } catch (err) {
     if (err instanceof Anthropic.APIUserAbortError) return;
     console.error("Claude API error:", err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : err);
@@ -507,8 +511,46 @@ function linkFixer(seen) {
 // links. Sent after the text, behind a \u001e separator the widget splits on.
 const BRAND = new Set(["prestige", "judge", "by", "the", "ttk"]);
 const nameKey = (title) => tokenize(title).filter((t) => !BRAND.has(t)).slice(0, 2).join(" ");
-function cardTrailer(reply, docs) {
-  const text = ` ${tokenize(reply).join(" ")} `;
+// The model without its size or colour: "Nakshatra Plus Aluminium Pressure Cooker, 5 Litres" and "..., 3 Litres" match.
+const modelKey = (title) => tokenize(title.replace(/\([^)]*\)/g, " ")).filter((t) => !BRAND.has(t) && !/^\d/.test(t) && !/^(l|ltr|litres?|liters?|ml|cm|mm|w|watts?)$/.test(t)).join(" ");
+// The Indian script a message is mostly written in ("Malayalam"), or "".
+const SCRIPT_NAMES = [["Devanagari", /[\u0900-\u097F]/g], ["Bengali", /[\u0980-\u09FF]/g], ["Gujarati", /[\u0A80-\u0AFF]/g], ["Tamil", /[\u0B80-\u0BFF]/g], ["Telugu", /[\u0C00-\u0C7F]/g], ["Kannada", /[\u0C80-\u0CFF]/g], ["Malayalam", /[\u0D00-\u0D7F]/g]];
+function scriptOf(text) {
+  const t = String(text).replace(/^\(The customer has this product page open:[^\n]*\n/, "");
+  const [name, n] = SCRIPT_NAMES.map(([k, re]) => [k, (t.match(re) ?? []).length]).sort((a, b) => b[1] - a[1])[0];
+  return n >= 4 ? name : "";
+}
+
+// A question that weighs products against each other, in English, Hinglish
+// or the eight Indian languages.
+const COMPARE_Q = /\b(vs\.?|versus|compare|comparison|difference|differ|better|which (one|is|should)|kaun ?sa|kaunsa|ya phir|farak|fark|antar|behtar)\b|फ़र्क|फर्क|अंतर|तुलना|बेहतर|फरक|পার্থক্য|তুলনা|வித்தியாசம்|ஒப்பீடு|తేడా|పోలిక|ફરક|તફાવત|ವ್ಯತ್ಯಾಸ|വ്യത്യാസം/i;
+// The sentence where the reply recommends one ("I'd go with ...").
+const RECOMMENDS = /\b(i'?d (go|pick|choose|recommend|suggest|say)|my pick|i recommend|i suggest|i'?d lean|go (for|with) the|better (choice|pick|option|fit|for you|bet)|best (for you|choice|bet|fit|pick)|(solid|good|great|safe|smart|right|ideal)(,? [\w-]+){0,2} (choice|pick|option|bet|fit)|le lijiye|lijiye|behtar rahega|sahi rahega|best rahega)\b/i;
+// The rows of the side-by-side table, in this order when they differ.
+const COMPARE_ROWS = ["Material", "Base", "Lid Type", "Power", "Burners", "No of Jars", "Ignition Type", "Body Type", "Control", "Surface Type", "Shape"];
+
+// Side-by-side facts for two or three products: the picked size, the spec
+// rows that tell them apart (then one they share), and the warranty.
+function compareSpecs(cards, docs) {
+  const rows = [];
+  const size = cards.map((c, i) => (c.v ? (c.pick >= 0 ? c.v[c.pick].l : "") : String(docs[i].title.match(/\b\d+(?:\.\d+)?\s*(?:L|Litres?|Ltr)\b/i)?.[0] ?? docs[i].specs?.Capacity ?? "")));
+  if (size.filter(Boolean).length >= 2) rows.push(["Size", size]);
+  const keys = COMPARE_ROWS.map((k) => [k, docs.map((d) => String(d.specs?.[k] ?? "").trim().slice(0, 40))]).filter(([, v]) => v.filter(Boolean).length >= 2);
+  const differ = (v) => new Set(v.map((x) => x.toLowerCase())).size > 1;
+  // Rows where they're the same say little: at most one of those.
+  rows.push(...keys.filter(([, v]) => differ(v)), ...keys.filter(([, v]) => !differ(v)).slice(0, 1));
+  const warranty = docs.map((d) => {
+    const short = [d.warranty, ...(d.keyFeatures ?? [])].find((t) => t && t.length <= 40 && /\d+\s*years?\b.*warranty/i.test(t));
+    return short ? short.replace(/\s*warranty\s*/i, "").trim() : "";
+  });
+  if (warranty.filter(Boolean).length >= 2) rows.push(["Warranty", warranty]);
+  return rows.slice(0, 6).map(([k, v]) => [k, v, differ(v)]);
+}
+
+function cardTrailer(reply, docs, question = "") {
+  // A product named only in passing, outside the links: "Magic Dry" inside the
+  // link "PDI 07 Magic Dry Iron" isn't the Magic Dry Iron - Spark.
+  const text = ` ${tokenize(reply.replace(/\[[^\]]*\]\([^)]*\)/g, " | ")).join(" ")} `;
   const found = [];
   const seen = new Set();
   for (const d of docs) {
@@ -519,15 +561,21 @@ function cardTrailer(reply, docs) {
     seen.add(d.url);
     found.push({ at, linked: reply.includes(d.url), key, d });
   }
-  // Two pages with the same short name: keep the one that was linked or ranked first.
+  // Pages of one model in other sizes or colours count once; the size the
+  // reply names wins. Two linked models that share a short name ("Nakshatra
+  // Plus" and "Nakshatra Plus Svachh") are both kept. A short name the reply
+  // only mentions counts when no linked page has it.
   const byKey = new Map();
-  // Same model in other sizes (one page each): the size the reply names wins.
   const sizeHit = (d) => [...d.title.matchAll(/(\d+(?:\.\d+)?)\s*(?:l|ltr|litres?)\b/gi)].some((m) => sizeSaid(reply, `${m[1]} L`));
   const better = (a, b) => (a.linked !== b.linked ? a.linked : sizeHit(a.d) && !sizeHit(b.d));
-  for (const f of found) if (!byKey.has(f.key) || better(f, byKey.get(f.key))) byKey.set(f.key, f);
-  const cards = [...byKey.values()]
-    .sort((a, b) => a.at - b.at)
-    .slice(0, 3)
+  const linkedKeys = new Set(found.filter((f) => f.linked).map((f) => f.key));
+  for (const f of found) {
+    if (!f.linked && linkedKeys.has(f.key)) continue;
+    const k = f.linked ? `${f.key}|${modelKey(f.d.title)}` : f.key;
+    if (!byKey.has(k) || better(f, byKey.get(k))) byKey.set(k, f);
+  }
+  const kept = [...byKey.values()].sort((a, b) => a.at - b.at).slice(0, 3);
+  const cards = kept
     .map(({ d }) => {
       // Sizes (or colours) the card can switch between and add to the cart.
       const v = d.variants.length > 1 ? d.variants.map((x) => ({ l: x.label, p: x.price, m: x.mrp, s: x.inStock, o: x.options })) : null;
@@ -545,6 +593,23 @@ function cardTrailer(reply, docs) {
         ...(v ? { v, pick: d.variants.findIndex((x) => x.inStock && sizeSaid(reply, x.label)) } : {}),
       };
     });
+  // Weighing two or three products: mark the one the reply recommends and add
+  // a side-by-side table (the widget shows it under the cards).
+  if (cards.length >= 2) {
+    const said = reply.split(/(?<=[.!?।])\s+/).find((t) => RECOMMENDS.test(t));
+    const inSaid = said && ` ${tokenize(said).join(" ")} `;
+    // The one product that sentence names, by link first: a short name
+    // ("Nakshatra Plus") can sit inside another's full name. Two named
+    // ("both are good choices"): no pick.
+    const only = (hit) => { const i = kept.map((f, n) => (hit(f) ? n : -1)).filter((n) => n >= 0); return i.length === 1 ? i[0] : i.length ? -2 : -1; };
+    let best = said ? only((f) => said.includes(f.d.url)) : -1;
+    if (said && best === -1) best = only((f) => f.key.includes(" ") && inSaid.includes(` ${f.key} `));
+    if (best >= 0 || COMPARE_Q.test(question)) {
+      if (best >= 0) cards[best].best = true;
+      const rows = compareSpecs(cards, kept.map((f) => f.d));
+      if (rows.length >= 2) cards[0].cmp = rows;
+    }
+  }
   return cards.length ? `\u001e${JSON.stringify(cards)}` : "";
 }
 // Whether the reply names this size ("5 L", "5 litre", "28 cm"), so the card
@@ -720,12 +785,26 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
 
   const child = takeCli(model, voice);
   // The customer kept talking or closed the chat: stop writing this answer.
-  gone.addEventListener("abort", () => child.kill());
+  gone.addEventListener("abort", () => (clearTimeout(stall), child.kill()));
   child.stdin.end(JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n");
 
   let buf = "", reply = "", errText = "", used = null;
   const seen = [...docs];
   const links = linkFixer(seen);
+  // No words or searches from the Claude app for a while (in a test it once waited 15 minutes, likely
+  // held back by the account's usage limit): give up rather than leave the
+  // customer waiting. close -> finish() ends the reply with what's written, or an apology.
+  const STALL_MS = Number(process.env.CLI_STALL_MS ?? 30000);
+  let stall, stalled = false;
+  const watch = () => {
+    clearTimeout(stall);
+    stall = setTimeout(() => {
+      console.error(`Claude CLI silent for ${STALL_MS / 1000} s; stopped it. ${errText.slice(0, 300)}`);
+      stalled = true;
+      child.kill();
+    }, STALL_MS);
+  };
+  watch();
   child.stdout.on("data", (chunk) => {
     buf += chunk;
     let nl;
@@ -740,6 +819,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
           finish();
         }
         if (ev.type === "assistant") for (const b of ev.message?.content ?? []) if (b.type === "tool_use") {
+          watch(); // a store search counts as progress
           res.usedTools = true;
           if (process.env.DEBUG) console.log(`  tool ${b.name.replace("mcp__store__", "")} ${JSON.stringify(b.input)}`);
         }
@@ -755,6 +835,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
           reply = "";
         }
         if (delta?.type === "text_delta") {
+          watch();
           const out = links.feed(delta.text);
           if (out) {
             mark();
@@ -774,16 +855,20 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
   // second to exit, which the customer shouldn't wait for.
   let exitCode = null;
   function finish() {
+    clearTimeout(stall);
     if (res.writableEnded || gone.aborted) return;
     if (!reply) {
       console.error(`Claude CLI gave no reply (exit ${exitCode}): ${errText.slice(0, 500)}`);
       return res.end("Sorry, I'm having trouble answering right now. Please try again in a moment.");
     }
-    const tail = links.end();
+    let tail = links.end();
+    // Cut off mid-answer: say so instead of stopping mid-word.
+    if (stalled) tail += "… sorry, I lost my connection there. Could you ask that once more?";
     reply += tail;
     res.write(tail);
     log(used);
-    res.end(cardTrailer(reply, seen));
+    // The question is the last block of the last message (the notes come before it).
+    res.end(cardTrailer(reply, seen, [].concat(messages.at(-1)?.content ?? "").map((b) => (typeof b === "string" ? b : b.text ?? "")).at(-1)));
   }
   child.on("close", (code) => {
     exitCode = code;
@@ -853,8 +938,15 @@ function keepAudio(key, audio) {
   if (seen === 2) fs.mkdir(TTS_DIR, { recursive: true }, () => fs.writeFile(path.join(TTS_DIR, `${fingerprint(key)}.mp3`), audio, () => {}));
 }
 
+// Flash v2.5 speaks Hindi and Tamil but not Bengali, Telugu, Gujarati,
+// Kannada or Malayalam; Eleven v3 speaks all eight Indian languages.
+const WIDE_SCRIPT = /[\u0980-\u09FF\u0A80-\u0AFF\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F]/;
+const elevenModelFor = (text) =>
+  WIDE_SCRIPT.test(text) && /^eleven_(flash|turbo|multilingual)_v2/.test(elevenModel()) ? process.env.ELEVENLABS_MODEL_WIDE || "eleven_v3" : elevenModel();
+
 async function elevenLabsTts(text, req, res) {
-  const key = `eleven|${elevenVoice()}|${elevenModel()}|${text}`;
+  const model = elevenModelFor(text);
+  const key = `eleven|${elevenVoice()}|${model}|${text}`;
   const kept = cachedAudio(key);
   if (kept) {
     keepAudio(key, kept);
@@ -868,8 +960,9 @@ async function elevenLabsTts(text, req, res) {
       headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY, "Content-Type": "application/json", Accept: "audio/mpeg" },
       body: JSON.stringify({
         text,
-        model_id: elevenModel(),
-        voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true },
+        model_id: model,
+        // v3 takes only 0, 0.5 or 1 for stability.
+        voice_settings: model === "eleven_v3" ? { stability: 0.5, similarity_boost: 0.8, use_speaker_boost: true } : { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true },
       }),
     },
   ).catch((err) => ({ ok: false, status: 502, text: async () => err.message }));

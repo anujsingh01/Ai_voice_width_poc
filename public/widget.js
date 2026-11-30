@@ -114,6 +114,14 @@
     ".card .p{padding:6px 10px 0;font-size:14px;font-weight:700}.card .p s{color:#888;font-weight:400;font-size:12px;margin-left:4px}" +
     ".card .p em{color:#1a7f37;font-style:normal;font-size:12px;font-weight:600;margin-left:4px}" +
     ".card .oos{color:#b42318;font-size:12px;padding:2px 10px 0}" +
+    ".card.best{position:relative;box-shadow:0 0 0 2px var(--c),0 2px 6px rgba(0,0,0,.12)}" +
+    ".card .pick{position:absolute;top:6px;left:6px;background:var(--c);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;animation:pk .5s ease-out}" +
+    "@keyframes pk{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.12)}100%{transform:none;opacity:1}}" +
+    ".cmp{flex-shrink:0;align-self:stretch;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.1);overflow-x:auto;margin-top:-4px}" +
+    ".cmp table{border-collapse:collapse;width:100%;font-size:12px;line-height:1.3}" +
+    ".cmp th,.cmp td{padding:6px 8px;text-align:left;border-bottom:1px solid #f0f0f2;vertical-align:top}.cmp tr:last-child td{border-bottom:0}" +
+    ".cmp th{font-weight:600;font-size:11.5px;color:#444}.cmp td:first-child{color:#8a8a8e;white-space:nowrap}" +
+    ".cmp .d{font-weight:600;color:#1d1d1f}.cmp .b{background:color-mix(in srgb,var(--c) 7%,#fff)}" +
     ".card .go{margin:8px 10px 10px;background:var(--c);color:#fff;border-radius:8px;text-align:center;font-size:12.5px;font-weight:600;padding:7px 0}" +
     ".typing span{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:#aaa;animation:b 1s infinite}" +
     ".typing span:nth-child(2){animation-delay:.15s}.typing span:nth-child(3){animation-delay:.3s}" +
@@ -147,6 +155,8 @@
     ".ck.think .wh{transform-origin:50% 50%;animation:ckspin .7s linear infinite}" +
     ".ck.think .sm{animation:ckpuff 1.4s ease-out infinite}.ck.think .s2{animation-delay:.45s}.ck.think .s3{animation-delay:.9s}" +
     ".ck.talk .lid{animation:cktalk .3s ease-in-out infinite alternate}" +
+    // sync: the lid opens on each word the voice says (lidWord).
+    ".ck.sync.word .lid{animation:ckword .24s ease-out}@keyframes ckword{35%{transform:translateY(-11%)}}" +
     ".ck.yay .bd{animation:ckhop .45s ease-in-out 3}.ck.yay .sm{animation:ckpuff 1s ease-out 3}.ck.yay .s2{animation-delay:.2s}.ck.yay .s3{animation-delay:.4s}" +
     "@keyframes ckbob{50%{transform:translateY(-12%) rotate(-8deg)}}@keyframes ckspin{to{transform:rotate(360deg)}}" +
     "@keyframes ckpuff{0%{opacity:.85;transform:translateY(0) scale(.6)}100%{opacity:0;transform:translateY(-160%) scale(1.5)}}" +
@@ -328,7 +338,9 @@
       var sizes = c.v || null;
       var sel = !sizes ? -1 : c.pick >= 0 ? c.pick : Math.max(0, sizes.findIndex(function (v) { return v.s; }));
       var canAdd = onStore && c.id;
+      if (c.best) card.className += " best";
       card.innerHTML =
+        (c.best ? '<span class="pick">My pick</span>' : "") +
         // Some store pages have no photo yet; keep the card's shape.
         (c.image ? '<img src="' + esc(c.image) + '" alt="" loading="lazy">' : '<div class="noimg">Photo not available</div>') +
         '<div class="t">' + esc(c.title) + '</div><div class="p"></div><div class="oos"></div>' +
@@ -370,6 +382,22 @@
       row.appendChild(card);
     });
     msgsEl.appendChild(row);
+    // Two or three products weighed against each other: what tells them apart.
+    var rows = list[0].cmp;
+    if (rows && rows.length) {
+      var t = document.createElement("div");
+      t.className = "cmp";
+      var col = function (i) { return list[i] && list[i].best ? ' class="b"' : ""; };
+      t.innerHTML = "<table><tr><th></th>" + list.map(function (c, i) {
+        return "<th" + col(i) + ">" + esc(shortName(c.title).replace(/^prestige\s+/i, "").split(" ").slice(0, 4).join(" ")) + "</th>";
+      }).join("") + "</tr>" + rows.map(function (r) {
+        return "<tr><td>" + esc(r[0]) + "</td>" + r[1].map(function (v, i) {
+          var cls = [r[2] ? "d" : "", list[i] && list[i].best ? "b" : ""].filter(Boolean).join(" ");
+          return "<td" + (cls ? ' class="' + cls + '"' : "") + ">" + (v ? esc(v) : "–") + "</td>";
+        }).join("") + "</tr>";
+      }).join("") + "</table>";
+      msgsEl.appendChild(t);
+    }
     msgsEl.scrollTop = msgsEl.scrollHeight;
   }
 
@@ -838,6 +866,16 @@
     mood = m || "";
     root.querySelectorAll(".panel .ck").forEach(function (c) { c.setAttribute("class", "ck " + mood); });
   }
+  // The voice reached a word: the lid opens and closes once, like a mouth.
+  function lidWord() {
+    if (mood !== "talk" && mood !== "sync") return;
+    mood = "sync";
+    root.querySelectorAll(".panel .ck").forEach(function (c) {
+      c.setAttribute("class", "ck sync");
+      void c.getBoundingClientRect(); // restart the animation
+      c.setAttribute("class", "ck sync word");
+    });
+  }
   // A happy hop and whistle (added to cart, order placed), then back to what it was doing.
   function cheer() {
     var before = mood === "yay" ? "" : mood;
@@ -877,6 +915,33 @@
       return s;
     };
     voice = voices.slice().sort(function (a, b) { return score(b) - score(a); })[0] || null;
+  }
+  // The language a sentence is written in, from its script: a Tamil reply
+  // needs a Tamil voice, as the English one reads Tamil letters as nothing.
+  // Devanagari is Hindi unless Whisper heard Marathi.
+  var SCRIPTS = [["hi", /[\u0900-\u097F]/], ["bn", /[\u0980-\u09FF]/], ["gu", /[\u0A80-\u0AFF]/], ["ta", /[\u0B80-\u0BFF]/], ["te", /[\u0C00-\u0C7F]/], ["kn", /[\u0C80-\u0CFF]/], ["ml", /[\u0D00-\u0D7F]/]];
+  function scriptLang(text) {
+    for (var i = 0; i < SCRIPTS.length; i++) if (SCRIPTS[i][1].test(text)) return SCRIPTS[i][0] === "hi" && /marathi/i.test(heardLang) ? "mr" : SCRIPTS[i][0];
+    return "";
+  }
+  // The voice to read this text: the usual one for English and Hinglish, the
+  // best voice in that language for an Indian script (Marathi can use a Hindi
+  // voice), or null when this device has none.
+  function voiceFor(text) {
+    var lang = scriptLang(text);
+    if (!lang) return voice;
+    var voices = speechSynthesis.getVoices();
+    var best = null, bestScore = -1e9;
+    [lang].concat(lang === "mr" ? ["hi"] : []).forEach(function (l, i) {
+      voices.forEach(function (v) {
+        if (!v.lang || v.lang.toLowerCase().indexOf(l) !== 0 || brokenVoices[v.name]) return;
+        var s = (ROBOTIC.test(v.name) ? -500 : 0) - i * 300 +
+          (/natural|neural/i.test(v.name) ? 100 : /premium/i.test(v.name) ? 90 : /enhanced/i.test(v.name) ? 80 : /google/i.test(v.name) && !v.localService ? 70 : 0) +
+          (/-IN$/i.test(v.lang) ? 10 : 0);
+        if (s > bestScore) { best = v; bestScore = s; }
+      });
+    });
+    return best;
   }
   if (canSpeak) {
     pickVoice();
@@ -953,7 +1018,9 @@
   function browserSpeak(text, done) {
     if (!canSpeak) return done();
     pickVoice(); // cheap, and catches a voice just picked on /voices.html
-    var u = new SpeechSynthesisUtterance(text), used = voice, over = false, quiet = 0, watch;
+    var used = voiceFor(text);
+    if (!used && scriptLang(text)) return done(); // no voice for this language here: it stays on screen
+    var u = new SpeechSynthesisUtterance(text), over = false, quiet = 0, watch;
     utterances.push(u);
     function end(retry) {
       if (over) return;
@@ -967,6 +1034,7 @@
     u.lang = (used && used.lang) || cfg.lang;
     u.rate = 1.02;
     u.onend = function () { end(false); };
+    u.onboundary = function (e) { if (!e.name || e.name === "word") lidWord(); };
     u.onerror = function (e) {
       var why = (e && e.error) || "";
       if (used && !used.localService && !/interrupted|canceled/.test(why) && !brokenVoices[used.name]) {
@@ -1028,7 +1096,8 @@
 
   function speak(text, onDone) {
     text = speakable(text);
-    var server = !!serverTts && useServerVoice();
+    // No browser voice for this language on this device: the server's voice reads it.
+    var server = !!serverTts && (useServerVoice() || (canSpeak && scriptLang(text) && !voiceFor(text)));
     if (!text || (!canSpeak && !server)) { if (onDone) onDone(); return; }
     speakQueue++;
     if (server) {
@@ -1042,6 +1111,28 @@
       if (onDone) onDone();
     });
   }
+  // What a salesperson says while they look something up, in the customer's
+  // language. Never twice in a row, so it doesn't become a tic.
+  var ACKS = {
+    en: ["Sure, one second.", "Okay, let me check.", "Let me just look.", "Right, one moment."],
+    hinglish: ["Achha, ek second.", "Theek hai, ek minute.", "Haan, ek second."],
+    hi: ["अच्छा, एक सेकंड।", "ठीक है, एक मिनट।"],
+    mr: ["बरं, एक मिनिट."], bn: ["আচ্ছা, এক মিনিট।"], ta: ["சரி, ஒரு நிமிஷம்."], te: ["సరే, ఒక్క నిమిషం."],
+    gu: ["સારું, એક મિનિટ."], kn: ["ಸರಿ, ಒಂದು ನಿಮಿಷ."], ml: ["ശരി, ഒരു മിനിറ്റ്."],
+  };
+  var ackedLast = false, ackTurn = 0;
+  function ackFor(text) {
+    var lang = scriptLang(text);
+    if (!lang && /^(hindi|marathi|bengali|tamil|telugu|gujarati|kannada|malayalam)$/i.test(heardLang)) lang = { hindi: "hinglish", marathi: "mr", bengali: "bn", tamil: "ta", telugu: "te", gujarati: "gu", kannada: "kn", malayalam: "ml" }[heardLang.toLowerCase()];
+    if (!lang) lang = (text.match(/\b(hai|hain|chahiye|kya|mujhe|kitna|kitne|kaun|kaunsa|nahi|wala|wali|mein|batao|dikhao|karo|accha|achha)\b/gi) || []).length >= 2 ? "hinglish" : "en";
+    var list = ACKS[lang] || ACKS.en;
+    return list[ackTurn++ % list.length];
+  }
+  // The answer's own opening "Sure," after "Sure, one second." sounds like an echo.
+  function dropOpener(t) {
+    return t.replace(/^\s*(sure|okay|ok|of course|great|right|haan( ji)?|ji|achha|accha|theek hai)\b[,!.]?\s*/i, "");
+  }
+
   function stopSpeaking() {
     generation++;
     audioQueue = [];
@@ -1767,6 +1858,7 @@
       canTakeBack: function () { return !streamDone && (spokenUpTo === 0 || Date.now() - sentAt < 3500); },
       stop: function (cutOff) {
         stopped = true;
+        clearTimeout(ackTimer);
         joined = !!cutOff;
         if (aborter) aborter.abort();
         // Already fully received and only being read out: note the interruption.
@@ -1777,6 +1869,15 @@
     };
     current = me;
     if (mode === "voice") startBarge();
+    // The answer is slow to start: say "one second" the way a person would.
+    var acked = false;
+    var ackTimer = mode === "voice" && shouldSpeak && setTimeout(function () {
+      if (full || stopped || current !== me || ackedLast) { ackedLast = false; return; }
+      var a = ackFor(text);
+      acked = ackedLast = true;
+      spokenBefore += " " + a;
+      speak(a, afterSpeech);
+    }, 700);
 
     // Speak finished sentences while the rest is still streaming in.
     function speakReady(final) {
@@ -1789,6 +1890,7 @@
       })();
       if (cut > 0) {
         var chunk = rest.slice(0, cut);
+        if (acked && spokenUpTo === 0) chunk = dropOpener(chunk);
         spokenUpTo += cut;
         speak(chunk, afterSpeech);
       } else if (final) {
@@ -1817,8 +1919,9 @@
       var clear = raw.lastIndexOf("\u001f");
       if (clear >= 0) { spokenBefore += " " + full.slice(0, spokenUpTo); raw = raw.slice(clear + 1); spokenUpTo = 0; }
       full = raw.split("\u001e")[0];
+      if (full) clearTimeout(ackTimer);
       el.innerHTML = md(full);
-      if (full && mood !== "talk") setMood("talk");
+      if (full && mood !== "talk" && mood !== "sync") setMood("talk");
       msgsEl.scrollTop = msgsEl.scrollHeight;
       speakReady(false);
     }

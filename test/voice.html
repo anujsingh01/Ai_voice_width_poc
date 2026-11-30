@@ -103,12 +103,12 @@
 
   // ---- pretend speaker (speechSynthesis) ----
   var S = T.synth = {
-    speaking: false, pending: false, q: [], spoken: [], cancels: 0, cur: null,
+    speaking: false, pending: false, q: [], spoken: [], langs: [], cancels: 0, cur: null,
     speak: function (u) { S.q.push(u); S.pending = true; S._next(); },
     _next: function () {
       if (S.speaking || !S.q.length) { S.pending = S.q.length > 0; return; }
       var u = S.q.shift(); S.pending = S.q.length > 0;
-      S.speaking = true; S.cur = u; S.spoken.push(u.text);
+      S.speaking = true; S.cur = u; S.spoken.push(u.text); S.langs.push(u.voice ? u.voice.lang : "");
       T.note("speaker: " + u.text);
       var ms = Math.min(4000, 28 * u.text.length);
       // Laptop speakers: the mic hears the voice, a little garbled.
@@ -201,6 +201,32 @@
 <script>
 // Each scenario: what it does to the widget, and what must be true afterwards.
 var SCENARIOS = {
+  slowAck: { what: "A slow answer: \"one second\" is said first (with echo), the reply doesn't repeat \"Sure\", the mic listens again", run: async function () {
+    T.echo = true;
+    T.thinkMs = 2500;
+    T.reply = function () { return "Sure! For four people, a 5 litre cooker is right. Do you cook on gas or induction?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.backToListening(1, 20000);
+    var sp = T.synth.spoken;
+    var acked = /second|check|look|moment/i.test(sp[0] || ""), noSure = !/^sure/i.test(sp[1] || "");
+    return [ok && acked && noSure && T.asked().length === 1 && T.synth.cancels === 0, "spoken " + JSON.stringify(sp) + ", asked " + JSON.stringify(T.asked()) + ", cut off: " + T.synth.cancels];
+  } },
+  hindiVoice: { what: "A Hindi reply in Devanagari is read by the Hindi voice", run: async function () {
+    T.reply = function () { return "चार लोगों के लिए 5 लीटर कुकर सही रहेगा। आप गैस पर बनाते हैं या इंडक्शन पर?"; };
+    await T.startVoice();
+    await T.say("chaar logon ke liye cooker chahiye");
+    var ok = await T.backToListening(1);
+    return [ok && T.synth.langs.length > 0 && T.synth.langs.every(function (l) { return l === "hi-IN"; }), "voices " + JSON.stringify(T.synth.langs)];
+  } },
+  noVoiceForScript: { what: "A Tamil reply on a device with no Tamil voice: not read by a wrong voice, and the mic still listens again", run: async function () {
+    T.reply = function () { return "நான்கு பேருக்கு 5 லிட்டர் குக்கர் சரியாக இருக்கும். நீங்கள் கேஸில் சமைக்கிறீர்களா?"; };
+    await T.startVoice();
+    await T.say("naalu perukku cooker venum");
+    var ok = await T.backToListening(1);
+    var tamilSpoken = T.synth.spoken.filter(function (t) { return /[\u0B80-\u0BFF]/.test(t); });
+    return [ok && tamilSpoken.length === 0, "spoken " + JSON.stringify(T.synth.spoken) + ", listening again: " + T.listening()];
+  } },
   basic: { what: "Customer asks; the reply is read out; the mic listens again", run: async function () {
     await T.startVoice();
     await T.say("I need a cooker for four people");
