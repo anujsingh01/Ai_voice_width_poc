@@ -116,7 +116,7 @@
       <div class="row"><input id="password" type="password" autocomplete="new-password" placeholder="New password (8+ characters)"></div>
     </div>
 
-    <div class="row"><button class="primary" id="save">Save settings</button></div>
+    <div class="row"><button class="primary" id="save">Save settings</button><span class="result" id="r-save" role="status"></span></div>
   </main>
   <script>
     var $ = function (id) { return document.getElementById(id); };
@@ -131,7 +131,11 @@
       var p = prompt((why || "Password needed") + "\n\nPassword:");
       if (p) { token = p; try { sessionStorage.setItem("report-token", p); } catch (e) {} load(); }
     }
-    function say(text, ok) { var m = $("msg"); m.textContent = text; m.className = ok ? "ok" : "bad"; }
+    // At the top of the page, and next to the Save button, where the person is looking.
+    function say(text, ok) {
+      var m = $("msg"); m.textContent = text; m.className = ok ? "ok" : "bad";
+      var r = $("r-save"); r.textContent = (ok ? "✓ " : "✗ ") + text; r.className = "result " + (ok ? "ok" : "bad");
+    }
     function show(s) {
       $("modePill").textContent = s.mode === "live" ? "Live (API)" : "Demo (Claude app)";
       $("modePill").className = "pill " + s.mode;
@@ -207,6 +211,7 @@
       };
       if (Number(body.monthlyBudget) < Number(body.sonnetBudget)) return say("The hard limit should be at least the Sonnet budget.", false);
       var newPw = body.password;
+      $("r-save").textContent = "Saving…"; $("r-save").className = "result";
       call("POST", "/api/settings", body).then(function (s) {
         if (newPw) { token = newPw; try { sessionStorage.setItem("report-token", newPw); } catch (e) {} }
         show(s);

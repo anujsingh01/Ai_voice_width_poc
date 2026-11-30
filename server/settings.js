@@ -7,7 +7,7 @@ import fs from "node:fs";
 
 const FIELDS = {
   MODE: /^(demo|live)$/,
-  ANTHROPIC_API_KEY: /^[\w-]{20,200}$/,
+  ANTHROPIC_API_KEY: /^sk-ant-[\w-]{20,200}$/,
   GOOGLE_TTS_API_KEY: /^[\w-]{20,200}$/,
   ELEVENLABS_API_KEY: /^[\w-]{20,200}$/,
   ELEVENLABS_VOICE_ID: /^[A-Za-z0-9]{10,40}$/,
@@ -29,7 +29,7 @@ const KEYS = new Set(["ANTHROPIC_API_KEY", "GOOGLE_TTS_API_KEY", "ELEVENLABS_API
 const clean = (k, v) => (KEYS.has(k) ? String(v).replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, "") : String(v).trim());
 // What to tell the person when a value doesn't fit.
 const WHAT = {
-  ANTHROPIC_API_KEY: "The Anthropic key doesn't look right. Copy it again from console.anthropic.com → API keys; it starts with sk-ant-.",
+  ANTHROPIC_API_KEY: "That isn't an Anthropic (Claude) key: those start with sk-ant-. This assistant runs on Claude, so an OpenAI or other key won't work here. Get one at console.anthropic.com → API keys.",
   GOOGLE_TTS_API_KEY: "The Google key doesn't look right. Copy it again from the Google Cloud console; it starts with AIza.",
   ELEVENLABS_API_KEY: "The ElevenLabs key doesn't look right. Copy it again from elevenlabs.io → Developers → API keys; it starts with sk_.",
   ELEVENLABS_VOICE_ID: "The ElevenLabs voice doesn't look right. Press Test next to the key and pick a voice from the list.",
