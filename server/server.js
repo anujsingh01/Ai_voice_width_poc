@@ -827,8 +827,12 @@ async function elevenLabsTts(text, req, res) {
   ).catch((err) => ({ ok: false, status: 502, text: async () => err.message }));
 
   if (!upstream.ok || !upstream.body) {
-    console.error("ElevenLabs error:", upstream.status, await upstream.text());
-    return res.writeHead(502).end();
+    const text = await upstream.text();
+    console.error("ElevenLabs error:", upstream.status, text);
+    // ElevenLabs says why ("voice not found", a library voice on a free plan, no credits left).
+    let why = "";
+    try { const d = JSON.parse(text).detail; why = typeof d === "string" ? d : d?.message ?? ""; } catch {}
+    return res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: why ? `ElevenLabs said: ${why}` : `ElevenLabs said ${upstream.status}` }));
   }
   res.writeHead(200, { "Content-Type": upstream.headers.get("content-type") ?? "audio/mpeg", "Cache-Control": "no-store" });
   // The sentence is already paid for, so it is kept even if the customer
@@ -932,19 +936,22 @@ async function handleSettings(req, res) {
 async function handleSettingsTest(req, res, url) {
   if (!allowed(req, res)) return;
   const which = url.searchParams.get("which");
+  // The key typed in the box, tested before it's saved; otherwise the saved one.
+  const typed = String((await readJson(req).catch(() => ({})))?.key ?? "").replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, "");
+  const keyFor = (name) => typed || process.env[name];
   let ok = false, detail = "", voices;
   try {
     if (which === "anthropic") {
-      if (!process.env.ANTHROPIC_API_KEY) throw new Error("No key saved");
-      await api().models.list({ limit: 1 });
+      if (!keyFor("ANTHROPIC_API_KEY")) throw new Error("Paste a key first");
+      await (typed ? new Anthropic({ apiKey: typed }) : api()).models.list({ limit: 1 });
       ok = true; detail = "Key works";
     } else if (which === "google") {
-      if (!process.env.GOOGLE_TTS_API_KEY) throw new Error("No key saved");
-      const r = await fetch(`https://texttospeech.googleapis.com/v1/voices?languageCode=hi-IN&key=${encodeURIComponent(process.env.GOOGLE_TTS_API_KEY)}`);
+      if (!keyFor("GOOGLE_TTS_API_KEY")) throw new Error("Paste a key first");
+      const r = await fetch(`https://texttospeech.googleapis.com/v1/voices?languageCode=hi-IN&key=${encodeURIComponent(keyFor("GOOGLE_TTS_API_KEY"))}`);
       ok = r.ok; detail = r.ok ? "Key works" : `Google said ${r.status}`;
     } else if (which === "elevenlabs") {
-      if (!process.env.ELEVENLABS_API_KEY) throw new Error("No key saved");
-      const get = (p) => fetch(`${ELEVENLABS_BASE_URL}${p}`, { headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY } });
+      if (!keyFor("ELEVENLABS_API_KEY")) throw new Error("Paste a key first");
+      const get = (p) => fetch(`${ELEVENLABS_BASE_URL}${p}`, { headers: { "xi-api-key": keyFor("ELEVENLABS_API_KEY") } });
       const r = await get("/v1/voices");
       if (!r.ok) throw new Error(r.status === 401 ? "ElevenLabs didn't accept this key" : `ElevenLabs said ${r.status}`);
       // Indian-accent voices first, since most customers speak Hindi or Hinglish.
@@ -960,9 +967,9 @@ async function handleSettingsTest(req, res, url) {
         detail += ` · ${s.tier} plan, ${(s.character_limit - s.character_count).toLocaleString("en-IN")} of ${s.character_limit.toLocaleString("en-IN")} credits left this month`;
       }
     } else if (which === "whatsapp") {
-      if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_PHONE_ID) throw new Error("Save the access token and phone number ID first");
+      if (!keyFor("WHATSAPP_TOKEN") || !process.env.WHATSAPP_PHONE_ID) throw new Error("Save the access token and phone number ID first");
       // Reading the number's own details sends nothing and costs nothing.
-      const r = await fetch(`https://graph.facebook.com/${process.env.WHATSAPP_API_VERSION ?? "v27.0"}/${encodeURIComponent(process.env.WHATSAPP_PHONE_ID)}?fields=display_phone_number,verified_name,quality_rating`, { headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` } });
+      const r = await fetch(`https://graph.facebook.com/${process.env.WHATSAPP_API_VERSION ?? "v27.0"}/${encodeURIComponent(process.env.WHATSAPP_PHONE_ID)}?fields=display_phone_number,verified_name,quality_rating`, { headers: { Authorization: `Bearer ${keyFor("WHATSAPP_TOKEN")}` } });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(`WhatsApp said: ${j.error?.message ?? r.status}`);
       ok = true; detail = `Works · sending from ${j.display_phone_number} (${j.verified_name}) · quality ${j.quality_rating ?? "unknown"}`;

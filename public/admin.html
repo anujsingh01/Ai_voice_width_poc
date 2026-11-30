@@ -179,7 +179,10 @@
           return fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ text: "Namaste! Main Prestige assistant hoon. Aapko kaunsa cooker chahiye? Chhote parivaar ke liye 3 litre wala sabse accha rahega." }) });
         })
-        .then(function (r) { if (!r.ok) throw new Error("ElevenLabs didn't return audio (" + r.status + "). Test the key."); return r.blob(); })
+        .then(function (r) {
+          if (r.ok) return r.blob();
+          return r.json().catch(function () { return {}; }).then(function (j) { throw new Error((j.error || "ElevenLabs didn't return audio (" + r.status + ")") + ". Try another voice, or press Test next to the key."); });
+        })
         .then(function (b) { var a = new Audio(URL.createObjectURL(b)); a.play(); out.textContent = "▶ Playing. Voice and model saved."; out.className = "result ok"; })
         .catch(function (e) { out.textContent = e.message; out.className = "result bad"; });
     };
@@ -215,7 +218,9 @@
       b.onclick = function () {
         var which = b.getAttribute("data-test"), out = $("r-" + which);
         out.textContent = "Checking…"; out.className = "result";
-        call("POST", "/api/settings/test?which=" + which).then(function (r) {
+        // The key typed in the box is tested before it's saved.
+        var box = { anthropic: "anthropicKey", google: "googleKey", elevenlabs: "elevenKey", whatsapp: "whatsappToken" }[which];
+        call("POST", "/api/settings/test?which=" + which, box ? { key: $(box).value.trim() } : {}).then(function (r) {
           out.textContent = (r.ok ? "✓ " : "✗ ") + r.detail; out.className = "result " + (r.ok ? "ok" : "bad");
           if (r.voices) setVoices(r.voices, $("elevenVoice").value);
         }).catch(function (e) { out.textContent = e.message; out.className = "result bad"; });
