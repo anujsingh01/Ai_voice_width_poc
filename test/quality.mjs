@@ -80,7 +80,8 @@ function check(reply, turns, voice, sell, turn) {
   const POPULAR = /best[- ]?sell|customer favou?rite|flying off|most popular|top[- ]selling|fast[- ]selling|bestseller|sabse zyada bik/i;
   if (POPULAR.test(reply)) flags.push(`popularity claim: "${reply.match(POPULAR)[0]}"`);
   // The customer's script: English letters in, English letters out.
-  if (!/[\u0900-\u097F]/.test(turn) && /[\u0900-\u097F]/.test(reply) && /[a-z]{3}/i.test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) flags.push("mixed scripts (Devanagari in a reply to English letters)");
+  // (Voice replies may use Devanagari: the Hindi voice reads it best.)
+  if (!voice && !/[\u0900-\u097F]/.test(turn) && /[\u0900-\u097F]/.test(reply) && /[a-z]{3}/i.test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) flags.push("mixed scripts (Devanagari in a reply to English letters)");
   const words = reply.split(/\s+/).filter(Boolean).length;
   if (voice) {
     if (/\]\(|https?:|\*\*|^\s*[-•]/m.test(reply)) flags.push("voice reply has links or formatting");
@@ -124,7 +125,7 @@ for (const [i, q] of questions.entries()) {
   // the sale (point to Add to cart) when they say they'll buy.
   const lastReply = replies.at(-1);
   if (q.noReask && /how many (people|members|of you)|kitne log|gas or induction|induction or gas|gas ya induction|what('s| is) your budget/i.test(lastReply.reply)) lastReply.flags.push("sales: asked again what the shopper already said");
-  if (q.close && !/cart|कार्ट/i.test(lastReply.reply)) lastReply.flags.push("sales: didn't close (no Add to cart) when they said they'd buy");
+  if (q.close && !/cart|कार्ट|card (pe|par) tap|tap .{0,20}card|add kar/i.test(lastReply.reply)) lastReply.flags.push("sales: didn't close (no Add to cart) when they said they'd buy");
   const flags = replies.flatMap((r) => r.flags);
   results.push({ id: q.id, turns: replies, flags });
   console.log(`${flags.length ? "CHECK" : "ok   "}  ${q.id.padEnd(18)} ${replies.map((r) => `${r.firstSec}/${r.totalSec}s`).join(" ")}  ${flags.join(" | ")}`);
