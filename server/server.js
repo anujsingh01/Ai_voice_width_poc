@@ -24,6 +24,7 @@ import { saveSettings, mask } from "./settings.js";
 import { AnswerCache, questionKey, fingerprint, normalize } from "./cache.js";
 import { Verify, whatsappReady } from "./verify.js";
 import { salesNote, storeOffers, styleFor } from "./sales.js";
+import { startWhisper, transcribe } from "./stt.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -148,7 +149,7 @@ const VOICE_NOTE =
 
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
-const REMINDER = "(Reply rules: answer this latest message in the script they typed it in: English letters (Hinglish too) get English letters back, never Devanagari. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later.)";
+const REMINDER = "(Reply rules: answer this latest message in the script they wrote it in: Malayalam script gets Malayalam script, Tamil gets Tamil, Devanagari gets Devanagari, and English letters (Hinglish too) get English letters, never another script. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later.)";
 const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later.)";
 
 const hits = new Map();
@@ -216,7 +217,9 @@ async function handleChat(req, res) {
   }
   // Answers the widget prepares during a pause (turnCheck) are often thrown
   // away when the customer carries on, so they get a bucket of their own.
-  if (rateLimited(clientIp(req), body.turnCheck ? "turn" : "chat", body.turnCheck ? 60 : 20)) {
+  // The nightly warm-up and the tests, run on this computer, aren't rate limited.
+  const tester = isLocal(req) && /^(warmupnightly|qualitytest\d+|examtest\d+)$/.test(String(body.visitor ?? ""));
+  if (!tester && rateLimited(clientIp(req), body.turnCheck ? "turn" : "chat", body.turnCheck ? 60 : 20)) {
     res.writeHead(429, { "Content-Type": "text/plain" });
     return res.end("You're sending messages a little fast. Please wait a moment and try again.");
   }
@@ -242,7 +245,7 @@ async function handleChat(req, res) {
   // tells the widget to show the number form; nothing is spent on this reply.
   const who = { visitor: String(visitor ?? ""), ip: clientIp(req) };
   // The nightly warm-up and the quality test, run on this computer, skip it.
-  const internal = isLocal(req) && /^(warmupnightly|qualitytest\d+)$/.test(who.visitor);
+  const internal = tester;
   const gate = internal ? { status: "ok", internal } : verify.check({ ...who, token: body.verified });
   if (gate.status !== "ok") {
     const voiceTurn = body.mode === "voice";
@@ -658,7 +661,37 @@ function warmCli() {
     spares.set(`${model}:${voice}`, c);
   }
 }
-process.on("exit", () => { for (const c of spares.values()) c.kill(); });
+// Speech to text (stt.js): Whisper on this machine, when it's installed.
+const stt = startWhisper(path.join(here, ".."));
+process.on("exit", () => { for (const c of spares.values()) c.kill(); stt?.child?.kill(); });
+// Ctrl-C and stop signals end the process without "exit" by default; make
+// them go through it, so the waiting Claude apps and Whisper stop too.
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
+
+// The customer's recorded turn (WAV) -> { text, language } from Whisper.
+async function handleStt(req, res) {
+  const json = (code, body) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
+  if (!stt?.ready) return json(404, { error: "Speech to text is off" });
+  if (rateLimited(clientIp(req), "stt", 40)) return json(429, { error: "Too many" });
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 3_000_000) return json(413, { error: "Too long" }); // about 90 s of audio
+    chunks.push(c);
+  }
+  const wav = Buffer.concat(chunks);
+  if (wav.length < 44 || wav.toString("ascii", 0, 4) !== "RIFF") return json(400, { error: "Send WAV audio" });
+  try {
+    const started = Date.now();
+    const r = await transcribe(stt, wav, AbortSignal.timeout(8000));
+    if (process.env.DEBUG) console.log(`whisper (${Date.now() - started} ms, ${r.language || "?"}): ${JSON.stringify(r.text)}`);
+    json(200, r);
+  } catch (err) {
+    console.error("Whisper failed:", err.message);
+    json(502, { error: "Speech to text failed" });
+  }
+}
 
 function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
   const transcript = messages
@@ -997,6 +1030,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return res.writeHead(204).end();
   if (req.method === "POST" && url.pathname === "/api/chat") return handleChat(req, res);
   if (req.method === "POST" && url.pathname === "/api/tts") return handleTts(req, res);
+  if (req.method === "POST" && url.pathname === "/api/stt") return handleStt(req, res);
   if (req.method === "POST" && url.pathname === "/api/event") return handleEvent(req, res);
   if (req.method === "POST" && url.pathname === "/api/verify/send") return handleVerify(req, res, "send");
   if (req.method === "POST" && url.pathname === "/api/verify/confirm") return handleVerify(req, res, "confirm");
@@ -1012,7 +1046,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/api/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false }));
+    return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, stt: stt?.ready ? "whisper" : false }));
   }
   // The voice regression test (test/voice.html), only for this computer.
   if (req.method === "GET" && url.pathname === "/test/voice.html" && isLocal(req)) {

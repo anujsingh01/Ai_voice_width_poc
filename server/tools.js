@@ -3,7 +3,7 @@
 // a category, a price range or cheapest-first, and open a product's full page.
 // Used by the API tool loop in server.js and, for Demo mode, by mcp.js.
 
-import { formatDoc, capacities, inductionOk, tokenize, isNew } from "./search.js";
+import { formatDoc, capacities, inductionOk, tokenize, isNew, rewriteQuery } from "./search.js";
 
 export const TOOLS = [
   {
@@ -151,10 +151,22 @@ function searchWithFallbacks(index, input) {
   return out;
 }
 
+// In the category asked for. The website files its festive-offer products only
+// under the offer collection ("Shubhutsav Offers"): they still count as what
+// they are (a cooker in "Pressure Cookers"), by the words in their title.
+const GROUPS = /^(cookware|cooking appliance|food preparation|accessorie|breakfast and snack|home appliance|kitchen appliance)$/;
+function inCategory(d, want) {
+  const cat = (d.category ?? "").toLowerCase();
+  if (cat.includes(want)) return true;
+  if (!/\boffers?\b/.test(cat)) return false;
+  const title = d.title.toLowerCase();
+  return want.split(">").map((s) => s.trim().replace(/s$/, "")).filter((s) => s && !GROUPS.test(s)).some((s) => title.includes(s));
+}
+
 function searchProducts(index, input) {
   {
     const limit = Math.min(10, Math.max(1, Number(input.limit) || 6));
-    const query = String(input.query ?? "").trim();
+    const query = rewriteQuery(String(input.query ?? "").trim());
     let found = query ? index.search(query, 400, query) : index.docs;
     // Models made for the USA and Canada (110 V) aren't for Indian kitchens.
     const abroad = /usa|canada|110\s*v/i.test(query);
@@ -170,7 +182,13 @@ function searchProducts(index, input) {
     }
     if (input.category) {
       const want = String(input.category).toLowerCase();
-      found = found.filter((d) => (d.category ?? "").toLowerCase().includes(want));
+      // A product they name in full ("...Cooker (3 L) + Platina Popular Kadai") is
+      // found wherever the website files it; its categories aren't always right.
+      const words = tokenize(query).filter((t) => t !== "prestige");
+      const namedInFull = (d) => words.length >= 4 && words.every((t) => tokenize(d.title).includes(t));
+      found = found.filter((d) => inCategory(d, want) || namedInFull(d));
+      // Named products follow the category too: "iron" in Irons isn't a cast iron kadai.
+      named = named.filter((d) => inCategory(d, want) || namedInFull(d));
     }
     if (input.in_stock_only !== false) found = found.filter(buyable);
     if (named.length) {
@@ -191,7 +209,11 @@ function searchProducts(index, input) {
       // Products filed under that kind come before ones that only mention it.
       const want = ` ${kind.map(stem).join(" ")} `;
       const filed = (d) => ` ${tokenize(d.category ?? "").map(stem).join(" ")} `.includes(want);
-      const same = found.filter(isKind).sort((a, b) => filed(b) - filed(a));
+      // A product whose title has every word they typed ("Cast Iron Scratch
+      // Resistant Round Base Kadai") stays on top wherever the store files it.
+      const words = tokenize(query).filter((t) => t !== "prestige");
+      const allIn = (d) => words.length >= 3 && words.every((t) => tokenize(d.title).includes(t));
+      const same = found.filter(isKind).sort((a, b) => allIn(b) - allIn(a) || filed(b) - filed(a));
       // No such part in the store (whistles aren't sold online): say so rather than show cooktops.
       if (same.length || part) found = same;
     }

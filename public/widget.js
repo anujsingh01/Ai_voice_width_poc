@@ -34,6 +34,8 @@
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var canListen = !!SR;
+  // Whisper (phones) only needs the microphone; whether the server has it is known a moment later.
+  var canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   var canSpeak = "speechSynthesis" in window;
 
   // ---------- DOM ----------
@@ -181,7 +183,7 @@
     '<div class="stage">' + cooker() + '<div class="ms"></div></div>' +
     '<div class="status"></div>' +
     '<form class="bar">' +
-    (canListen ? '<button type="button" class="round mic" title="Talk to me" aria-label="Talk">' + icon("mic") + "</button>" : "") +
+    (canListen || canRecord ? '<button type="button" class="round mic" title="Talk to me" aria-label="Talk">' + icon("mic") + "</button>" : "") +
     '<input type="text" placeholder="Type your question…" aria-label="Message" autocomplete="off" />' +
     '<button type="submit" class="round send" aria-label="Send" disabled>' + icon("send") + "</button>" +
     "</form></div>" +
@@ -912,7 +914,7 @@
   var serverTts = false;
   fetch(cfg.server + "/api/health")
     .then(function (r) { return r.json(); })
-    .then(function (h) { serverTts = h.tts || false; })
+    .then(function (h) { serverTts = h.tts || false; sttOn = h.stt === "whisper" && !MOBILE; if (sttOn && voiceMode) startRecorder(); })
     .catch(function () {});
   function goodBrowserVoice() {
     pickVoice();
@@ -930,6 +932,8 @@
   // Browsers only allow audio that starts from a click; play silence on the
   // user's click so later replies can play after the network round trip.
   function unlockAudio() {
+    // iPhones only let a page speak once speech has been started from a tap.
+    if (MOBILE && canSpeak && !unlockAudio.spoke) { unlockAudio.spoke = true; try { speechSynthesis.speak(new SpeechSynthesisUtterance(" ")); } catch (e) {} }
     if (player.src) return;
     player.src = SILENT;
     player.play().catch(function () {});
@@ -1093,7 +1097,7 @@
     return fresh / w.length <= 0.25 && newPairs / (w.length - 1) <= 0.25;
   }
   function startBarge() {
-    if (!canListen || !voiceMode || barge) return;
+    if (!canListen || !voiceMode || barge || phoneMode()) return;
     // open: the reply has ended and this same mic now takes the customer's
     // turn (handOver), so there's no restart gap in which a quick "haan" is lost.
     var b = { triggered: false, open: false, from: 0, text: "", rec: null, ender: null, idle: null };
@@ -1148,7 +1152,10 @@
           // was sent, means they hadn't finished: it was cut off, not interrupted.
           var cutOff = !b.open && !!(lastTurn && current && current.canTakeBack());
           if (cutOff) { learnPause(pauseWait + 500); learnCheck(checkDelay + 300); } // wait longer for this customer next time
+          var talking = !b.open && (playing || speakQueue > 0 || (canSpeak && speechSynthesis.speaking));
           b.ender = turnEnder(cutOff ? lastTurn.text : "", commit);
+          if (talking) b.ender.noWhisper = true;
+          else if (b.open) b.ender.clipFloor = speechEndAt + 200;
           if (current) current.stop(cutOff);
           if (!b.open) stopSpeaking();
           micBtn.classList.add("live");
@@ -1223,6 +1230,242 @@
   var lastTurn = null; // { text }
   // The reply just spoken, so its echo right after isn't taken as the customer.
   var echoOf = null; // { text, until }
+  var speechEndAt = 0; // performance.now() when the assistant's voice last stopped
+
+  // ---------- Whisper: what the customer actually said ----------
+  // Chrome's recognizer hears words as they come, which is what tells when the
+  // customer has finished; Whisper on the server (stt.js) writes down what
+  // they said far better, in any language. In a voice chat the widget keeps
+  // the last minute of microphone audio; at each pause it sends the current
+  // turn to Whisper alongside the "have they finished?" check, and when the
+  // turn ends Whisper's words are used if they differ from Chrome's. If
+  // Whisper is slow or fails, Chrome's words are used.
+  // On phones (and browsers without a recognizer) Whisper does all the
+  // listening instead (listenPhone): the browser's recognizer there is
+  // unreliable or won't share the microphone with a recording.
+  var sttOn = false;
+  var MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  // Whisper-only listening: on phones, without a recognizer, or when chosen for
+  // testing (localStorage "prestige-listen" = "whisper" or "chrome").
+  var listenPref = (function () { try { return localStorage.getItem("prestige-listen") || ""; } catch (e) { return ""; } })();
+  function phoneMode() { return sttOn && listenPref !== "chrome" && (MOBILE || !SR || listenPref === "whisper"); }
+  var recorder = null; // { ctx, stream, node, chunks: [{ t, data, rms, ms }], rate }
+  function startRecorder() {
+    if (!sttOn || recorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    // The audio engine is made right away, inside the tap: iPhones only let a tap start audio.
+    var AC = window.AudioContext || window.webkitAudioContext, ctx;
+    try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); }
+    if (ctx.resume) ctx.resume();
+    var r = recorder = { chunks: [], rate: ctx.sampleRate, ctx: ctx, stream: null, node: null };
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (stream) {
+      if (recorder !== r) { stream.getTracks().forEach(function (k) { k.stop(); }); return; }
+      var node = ctx.createScriptProcessor(2048, 1, 1); // about 1/8 s at 16 kHz
+      node.onaudioprocess = function (e) {
+        var now = performance.now(), d = new Float32Array(e.inputBuffer.getChannelData(0)), sum = 0;
+        for (var i = 0; i < d.length; i++) sum += d[i] * d[i];
+        var c = { t: now, data: d, rms: Math.sqrt(sum / d.length), ms: d.length / r.rate * 1000 };
+        r.chunks.push(c);
+        while (r.chunks.length && r.chunks[0].t < now - 60000) r.chunks.shift();
+        if (phone) phoneHears(c);
+      };
+      var src = ctx.createMediaStreamSource(stream);
+      src.connect(node);
+      node.connect(ctx.destination); // silent, but the node only runs when connected
+      r.stream = stream; r.node = node;
+    }).catch(function () {
+      if (recorder !== r) return;
+      recorder = null;
+      try { ctx.close(); } catch (e) {}
+      if (phone) { cancelPhone(); setVoiceMode(false); setStatus("Microphone access is blocked. Allow it in your browser to talk."); }
+    });
+  }
+  function stopRecorder() {
+    var r = recorder;
+    recorder = null;
+    if (!r) return;
+    try { if (r.node) r.node.disconnect(); if (r.stream) r.stream.getTracks().forEach(function (k) { k.stop(); }); if (r.ctx) r.ctx.close(); } catch (e) {}
+  }
+  // The audio from `from` (a performance.now() time) until now, as 16 kHz WAV, or null.
+  function clipSince(from) {
+    var r = recorder;
+    if (!r || !r.chunks.length) return null;
+    var parts = r.chunks.filter(function (c) { return c.t >= from; });
+    var n = parts.reduce(function (s, c) { return s + c.data.length; }, 0);
+    if (n < r.rate * 0.4) return null; // under 0.4 s: nothing to write down
+    if (n > r.rate * 14.5) return null; // Whisper hears 15 s at most (stt.js); Chrome's words for longer turns
+    var step = r.rate / 16000, out = new Int16Array(Math.floor(n / step)), all = new Float32Array(n), at = 0;
+    parts.forEach(function (c) { all.set(c.data, at); at += c.data.length; });
+    for (var i = 0; i < out.length; i++) { var v = Math.max(-1, Math.min(1, all[Math.floor(i * step)])); out[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+    var buf = new ArrayBuffer(44 + out.length * 2), dv = new DataView(buf);
+    var str = function (o, s) { for (var j = 0; j < s.length; j++) dv.setUint8(o + j, s.charCodeAt(j)); };
+    str(0, "RIFF"); dv.setUint32(4, 36 + out.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
+    dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, "data"); dv.setUint32(40, out.length * 2, true);
+    new Int16Array(buf, 44).set(out);
+    return new Blob([buf], { type: "audio/wav" });
+  }
+  // Whisper's words for the turn that started at `from`: a promise of text or null.
+  function whisper(from) {
+    var clip = clipSince(from);
+    if (!clip) return null;
+    var ac = window.AbortController ? new AbortController() : null;
+    var timer = ac && setTimeout(function () { ac.abort(); }, 6000);
+    return fetch(cfg.server + "/api/stt", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: clip, signal: ac ? ac.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { clearTimeout(timer); return j && j.text ? j.text : null; })
+      .catch(function () { clearTimeout(timer); return null; });
+  }
+  // What Whisper sometimes "hears" in silence or noise.
+  var NOT_SPEECH = /^\W*(thank you|thanks for watching|subtitles?\b.*|you|bye|\[[^\]]*\]|\([^)]*\))\W*$/i;
+  // The same words, however they're written ("four" / "4", "liter" / "litre", case, punctuation).
+  var NUMS = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", ek: "1", do: "2", teen: "3", char: "4", chaar: "4", paanch: "5", panch: "5" };
+  function sameWords(a, b) {
+    var norm = function (t) { return words(t).map(function (w) { return NUMS[w] || w; }).join(" "); };
+    return norm(a) === norm(b);
+  }
+  // The words to send: Whisper's when they differ from Chrome's at all (a
+  // product name is often just one word: "swatch" for "Svachh"), and then the
+  // answer prepared from Chrome's words is dropped; otherwise Chrome's, with
+  // that answer. Waits at most 2.5 s for Whisper.
+  function settle(chromeText, ready, heard, prefix, commit) {
+    if (!heard) return commit(chromeText, ready);
+    var over = false;
+    if (voiceMode) { setStatus("Thinking…"); setMood("think"); }
+    var timer = setTimeout(function () { use(null); }, 2500);
+    function use(w) {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      if (!w || NOT_SPEECH.test(w) || !words(w).length) return commit(chromeText, ready);
+      var text = ((prefix ? prefix + " " : "") + w).trim();
+      if (sameWords(text, chromeText)) return commit(chromeText, ready);
+      if (ready) ready.drop();
+      commit(text, null);
+    }
+    heard.then(use, function () { use(null); });
+  }
+
+  // ---------- phones: Whisper does the listening ----------
+  // How loud the microphone is tells when the customer speaks and pauses; at
+  // a pause Whisper writes down the turn so far and the server judges, as on
+  // a computer, whether they've finished ("I want a cooker for my..." hasn't).
+  // To interrupt the assistant on a phone they tap the mic: its own voice
+  // reaches the microphone through the speaker.
+  var phone = null; // the turn being listened to: { state: wait | speaking | checking | more, ... }
+  function listenPhone() {
+    if (busy) return;
+    stopSpeaking();
+    stopBarge();
+    cancelPhone();
+    if (!recorder) startRecorder();
+    var p = phone = { state: "wait", floor: 0.004, loud: 0, startAt: 0, quietSince: 0, text: "", prep: null, check: null, misses: 0 };
+    listening = { phone: p, finish: function () { if (p.state === "wait") { cancelPhone(); setVoiceMode(false); } else endPhone(p); }, cancel: cancelPhone };
+    micBtn.classList.add("live");
+    setStatus("Listening… take your time");
+    setMood("listen");
+    // Nothing said for a whole minute: put the mic away, and say so.
+    p.idle = setTimeout(function () {
+      if (phone !== p || p.state !== "wait") return;
+      cancelPhone();
+      setVoiceMode(false);
+      setStatus("The mic went to sleep after a quiet minute. Tap it to talk again.");
+    }, 60000);
+  }
+  function cancelPhone() {
+    var p = phone;
+    phone = null;
+    if (!p) return;
+    clearTimeout(p.idle);
+    if (p.prep) p.prep.drop();
+    if (listening && listening.phone === p) listening = null;
+  }
+  // Every 1/8 s of audio while a phone turn is open.
+  function phoneHears(c) {
+    var p = phone;
+    if (!p) return;
+    // Speech is clearly louder than the room's own noise, which is learned while it's quiet.
+    var loud = c.rms > Math.max(0.012, p.floor * 3);
+    if (p.state === "wait") {
+      if (!loud) p.floor = p.floor * 0.9 + c.rms * 0.1;
+      p.loud = loud ? p.loud + c.ms : 0;
+      // A quarter second of speech (a cough or a click is shorter) starts the turn,
+      // from a little before, so the first word isn't clipped.
+      if (p.loud >= 250) {
+        p.state = "speaking";
+        p.startAt = Math.max(c.t - p.loud - 400, speechEndAt + 200);
+        p.quietSince = 0;
+        clearTimeout(p.idle);
+        setStatus("Listening… go on");
+      }
+      return;
+    }
+    if (loud) {
+      p.quietSince = 0;
+      if (p.state !== "speaking") {
+        // They carried on after a pause: the turn goes on, and the answer prepared so far is dropped.
+        p.state = "speaking";
+        if (p.prep) { p.prep.drop(); p.prep = null; }
+        p.check = null;
+        setStatus("Listening… go on");
+      }
+      return;
+    }
+    if (!p.quietSince) p.quietSince = c.t;
+    var quiet = c.t - p.quietSince;
+    if (p.state === "speaking" && quiet >= 900) checkPhone(p);
+    // Judged "not finished" but they've stayed quiet: answer what they said.
+    else if (p.state === "more" && quiet >= Math.max(3500, pauseWait * 2)) endPhone(p);
+  }
+  // A pause: Whisper writes down the turn so far, then "have they finished?".
+  function checkPhone(p) {
+    p.state = "checking";
+    var mine = p.check = {};
+    var heard = whisper(p.startAt);
+    setStatus("…");
+    setMood("think");
+    (heard || Promise.resolve(null)).then(function (text) {
+      if (phone !== p || p.check !== mine) return;
+      if (!text || NOT_SPEECH.test(text) || !words(text).length) {
+        // Nothing Whisper could write down (noise, or it failed): listen again.
+        p.misses++;
+        p.state = "wait"; p.loud = 0; p.startAt = 0;
+        setMood("listen");
+        setStatus(p.misses >= 2 ? "Sorry, I didn't catch that. Please say it again, or type it." : "Listening… take your time");
+        return;
+      }
+      p.text = text;
+      input.value = text;
+      var prep = p.prep = prepareAnswer(text);
+      prep.ready.then(function (v) {
+        if (phone !== p || p.prep !== prep) return v === "done" && prep.drop();
+        if (v === "done") return finishPhone(p, text, prep);
+        if (v === "more") { p.state = "more"; setMood("listen"); setStatus("Listening… go on"); return; }
+        finishPhone(p, text, null); // the server couldn't judge: the pause decides
+      });
+    });
+  }
+  // Tapping the mic ("I'm done"), or a long silence after "not finished".
+  function endPhone(p) {
+    if (p.text && p.state !== "speaking") return finishPhone(p, p.text, null);
+    var heard = whisper(p.startAt);
+    p.check = {};
+    (heard || Promise.resolve(null)).then(function (text) {
+      if (phone !== p) return;
+      if (text && !NOT_SPEECH.test(text) && words(text).length) finishPhone(p, text, null);
+      else { cancelPhone(); listenPhone(); }
+    });
+  }
+  function finishPhone(p, text, ready) {
+    if (phone !== p) return ready && ready.drop();
+    if (p.prep && p.prep !== ready) p.prep.drop();
+    p.prep = null;
+    clearTimeout(p.idle);
+    phone = null;
+    if (listening && listening.phone === p) listening = null;
+    input.value = "";
+    lastTurn = { text: text };
+    send(text, "voice", ready);
+  }
 
   // Sends what they've said so far, asking the server whether they're done.
   // ready resolves to "done" (the answer is streaming), "more" or "error".
@@ -1256,23 +1499,28 @@
   // once they've finished, with the answer already started when there is one.
   // prefix: the start of a sentence that got cut off.
   function turnEnder(prefix, commit) {
-    var t = { text: "", lastAt: 0, lastFinal: false, prep: null, verdict: "", wantEnd: false, over: false, prepTimer: null, endTimer: null };
+    // startAt: when their words began (for the Whisper clip); clipFloor: not
+    // before the assistant's voice stopped; noWhisper: the clip would hold it.
+    var t = { text: "", lastAt: 0, lastFinal: false, prep: null, verdict: "", wantEnd: false, over: false, prepTimer: null, endTimer: null, startAt: 0, clipFloor: 0, noWhisper: false };
     var full = function (text) { return ((prefix ? prefix + " " : "") + (text == null ? t.text : text)).trim(); };
     function end(ready) {
       if (t.over) return;
       t.over = true;
       clearTimeout(t.prepTimer);
       clearTimeout(t.endTimer);
+      var prepHeard = t.prep && t.prep.text === full() ? t.prep.heard : null;
       if (t.prep && t.prep.p !== ready) t.prep.p.drop();
       // The answer handed on now belongs to send(); cancel() mustn't stop it.
       if (ready) t.prep = null;
-      commit(full(), ready || null);
+      var heard = sttOn && !t.noWhisper && t.startAt ? prepHeard || whisper(t.startAt) : null;
+      settle(full(), ready || null, heard, prefix, commit);
     }
     function prepare() {
       var text = full();
       if (t.over || !text || (t.prep && t.prep.text === text)) return;
       if (t.prep) t.prep.p.drop();
-      var mine = { text: text, p: prepareAnswer(text) };
+      // Whisper starts now too, so its words are usually back by the time the turn ends.
+      var mine = { text: text, p: prepareAnswer(text), heard: sttOn && !t.noWhisper && t.startAt ? whisper(t.startAt) : null };
       t.prep = mine;
       t.verdict = "";
       mine.p.ready.then(function (v) {
@@ -1302,6 +1550,8 @@
     t.heard = function (text, isFinal) {
       if (t.over) return;
       var now = Date.now();
+      // Chrome's first words arrive about a second after they're said.
+      if (!t.startAt) t.startAt = Math.max(performance.now() - 1500, t.clipFloor);
       if (text !== t.text) {
         // They went quiet after a finished phrase and then carried on: learn that pause.
         if (t.lastFinal && now - t.lastAt > pauseWait * 0.6) learnPause(Math.max(pauseWait, (now - t.lastAt) * 1.25));
@@ -1335,6 +1585,7 @@
   // own now and then; it's restarted at once and the words kept.
   var listening = null; // { finish(), cancel() } while the mic is taking the customer's turn
   function listen() {
+    if (phoneMode()) return listenPhone();
     if (!canListen || busy) return;
     stopBarge();
     stopSpeaking();
@@ -1361,6 +1612,8 @@
       lastTurn = { text: text };
       send(text, "voice", ready);
     });
+    // The Whisper clip starts after the assistant's voice stopped, so its echo isn't in it.
+    turn.ender.clipFloor = speechEndAt ? speechEndAt + 200 : 0;
     // Tapping the mic: "I'm done" (or put the mic away if nothing was said).
     turn.finish = function () {
       if (turn.text) return turn.ender.finishNow();
@@ -1412,6 +1665,8 @@
     voiceMode = on;
     if (micBtn) micBtn.classList.toggle("live", on);
     panel.classList.toggle("voice", on);
+    if (on) startRecorder();
+    else { cancelPhone(); stopRecorder(); }
     if (!on) {
       if (!busy) setMood("");
       if (listening) listening.cancel();
@@ -1545,6 +1800,7 @@
         current = null;
         // The voice may still be in the room for a moment after it stops.
         echoOf = { text: me.text(), until: Date.now() + 2500 };
+        speechEndAt = performance.now();
         setStatus("");
         setMood("");
         // The mic that listened for interruptions carries straight on as their turn.
@@ -1753,6 +2009,7 @@
     // Tapping while it listens: "I'm done, answer me" (or put the mic away if nothing was said).
     if (listening) { listening.finish(); return; }
     if (voiceMode) { setVoiceMode(false); stopSpeaking(); return; }
+    if (!canListen && !phoneMode()) { setStatus("Talking isn't available in this browser yet. Please type your question."); return; }
     unlockAudio();
     setVoiceMode(true);
     silentRetries = 0;

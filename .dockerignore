@@ -11,3 +11,4 @@ data/*.log
 test
 deploy
 *.pdf
+models

@@ -9,7 +9,8 @@
     "clean": "node scraper/clean.js",
     "start": "node --env-file-if-exists=.env server/server.js",
     "quality": "node test/quality.mjs",
-    "warm": "node --env-file-if-exists=.env server/warm.js"
+    "warm": "node --env-file-if-exists=.env server/warm.js",
+    "exam": "node test/exam.mjs"
   },
   "engines": {
     "node": ">=22"

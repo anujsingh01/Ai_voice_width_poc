@@ -97,6 +97,21 @@ Cart and checkout only work when the widget runs on the store itself (same site,
 
 The answers go to `data/quality/` so a person can read them. Run it after any change to the prompt, search or catalogue.
 
+## Catalogue exam
+
+`npm run exam` (with the server running) tests every kind of product on the website, not just cookers. Part 1 needs no AI and takes seconds: every in-stock product must be found by its own name, and every product type by the names people use ("mixie", "kadhai", "gas chulha", "induction stove", "iron box", "frying pan"). Part 2 asks three questions for each of the 57 product types with something in stock (what do you suggest, one under a budget, and one product's price and warranty), in English, Hinglish and Malayalam, and checks each answer against the website's data. Results go to `data/quality/exam-<time>.json`. `npm run exam -- search` runs only part 1; `npm run exam -- answers http://localhost:3030 3 kadai,iron` only those types.
+
+## Speech to text (Whisper)
+
+The widget's voice input uses Whisper (OpenAI's large-v3-turbo model) running on the server through whisper.cpp: free, no API key, any language (Hindi, Hinglish, English, Malayalam, Tamil...). It starts by itself with the server when it's installed:
+
+```
+brew install whisper-cpp
+curl -L -o models/ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+```
+
+`/api/health` then shows `"stt":"whisper"`. On a computer, Chrome's own recognizer still decides when the customer has finished and lets them interrupt; Whisper writes down what they said. On iPhone and Android, Whisper does all the listening: the widget hears speech and pauses from the microphone's loudness, and the customer taps the mic to interrupt. About 1.5 s per sentence on an Apple M4. `localStorage["prestige-listen"] = "whisper"` tries the phone way on a computer. `WHISPER=off` turns it off; `WHISPER_URL` uses a Whisper server elsewhere.
+
 ## Voice test
 
 Open http://localhost:3030/test/voice.html (this computer only) after any change to `public/widget.js`. It runs the real widget with a pretend microphone, speaker and server, so nothing plays and nothing goes to Claude, and plays 14 situations: answering straight after a question ("gas"), the speaker's echo reaching the mic, interrupting with "wait", Chrome stopping the mic mid-sentence or its voice never saying it finished, the voice service not answering, a pause mid-sentence, talking while it thinks, a quiet minute, and three turns in a row. It takes about 3 minutes; every row should say PASS. `?s=basic` runs one situation with the widget visible.

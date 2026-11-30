@@ -30,6 +30,26 @@
   // Settings the widget reads as it loads.
   if (scenario === "serverVoiceHangs") { T.tts = "elevenlabs"; T.ttsHang = true; }
   if (scenario === "serverVoice") T.tts = "elevenlabs";
+  // Phone scenarios: Whisper-only listening (as on iPhone and Android), chosen through localStorage.
+  localStorage.removeItem("prestige-listen");
+  if (/^phone/.test(scenario)) localStorage.setItem("prestige-listen", "whisper");
+  // Whisper and phone scenarios: a pretend recorder (the widget's audio capture) and a pretend /api/stt.
+  // T.level is how loud the microphone is: a quiet room, or someone talking.
+  T.level = 0.001;
+  if (/^(whisper|phone)/.test(scenario)) {
+    T.stt = true; T.sttMs = 800; T.sttCalls = 0;
+    if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
+    navigator.mediaDevices.getUserMedia = function () { return Promise.resolve({ getTracks: function () { return [{ stop: function () {} }]; } }); };
+    var FakeAC = function () { this.sampleRate = 16000; this.destination = {}; };
+    FakeAC.prototype.createMediaStreamSource = function () { return { connect: function () {}, disconnect: function () {} }; };
+    FakeAC.prototype.createScriptProcessor = function () {
+      var node = { connect: function () {}, disconnect: function () { clearInterval(node.timer); }, onaudioprocess: null };
+      node.timer = setInterval(function () { if (node.onaudioprocess) node.onaudioprocess({ inputBuffer: { getChannelData: function () { return new Float32Array(2048).fill(T.level); } } }); }, 128);
+      return node;
+    };
+    FakeAC.prototype.close = function () {}; FakeAC.prototype.resume = function () {};
+    window.AudioContext = window.webkitAudioContext = FakeAC;
+  }
   // A clean start: no saved chat, no learned pause lengths.
   ["prestige-chat-history", "prestige-pause-ms", "prestige-check-ms", "prestige-chat-verified"].forEach(function (k) { localStorage.removeItem(k); });
   sessionStorage.clear();
@@ -59,8 +79,13 @@
   window.SpeechRecognition = window.webkitSpeechRecognition = FakeRec;
   function emit(r) { if (r.onresult) r.onresult({ results: r.results.slice(), resultIndex: 0 }); }
   // Words reach whichever recognizer is listening at that moment; with none, they're lost.
-  T.say = async function (text, wordMs, who) {
+  // On a phone the customer speaks into the microphone only (no recognizer): loud for ms, then quiet.
+  T.talk = async function (truth, ms) { T.truth = truth; T.note("customer says (phone): " + truth); T.level = 0.12; await sleep(ms || 1800); T.level = 0.001; };
+  T.phoneListening = function () { return T.root().querySelector(".mic").classList.contains("live") && /^Listening/.test(T.status()) && !S.speaking && !S.pending; };
+  // truth: what the customer really said, when Chrome mishears it (text is what Chrome hears).
+  T.say = async function (text, wordMs, who, truth) {
     wordMs = wordMs || 220;
+    if (who !== "echo") T.truth = truth || text;
     var rec = null, idx = -1, acc = "";
     if (who !== "echo") T.note("customer says: " + text);
     for (var i = 0, ws = text.split(" "); i < ws.length; i++) {
@@ -116,7 +141,12 @@
   window.fetch = function (url, opts) {
     opts = opts || {};
     var u = String(url);
-    if (u.indexOf("/api/health") >= 0) return Promise.resolve(json({ ok: true, tts: T.tts || false }));
+    if (u.indexOf("/api/health") >= 0) return Promise.resolve(json({ ok: true, tts: T.tts || false, stt: T.stt ? "whisper" : false }));
+    if (u.indexOf("/api/stt") >= 0) {
+      T.sttCalls++;
+      var said = T.whisper ? T.whisper(T.truth) : T.truth;
+      return sleep(T.sttMs).then(function () { return T.sttDown ? new Response("{}", { status: 502 }) : json({ text: said, language: "auto" }); });
+    }
     if (u.indexOf("/api/event") >= 0) return Promise.resolve(new Response(null, { status: 204 }));
     if (u.indexOf("/api/tts") >= 0) {
       T.note("server voice asked for: " + JSON.parse(opts.body).text);
@@ -245,6 +275,105 @@ var SCENARIOS = {
     await T.say("I need a cooker for four people");
     var ok = await T.backToListening(1, 25000);
     return [ok && T.synth.spoken.length >= 1, "read out by the browser voice: " + T.synth.spoken.length + " sentences, listening again: " + T.listening()];
+  } },
+  whisperFixes: { what: "Chrome mishears a product name; Whisper's words are what's asked", run: async function () {
+    await T.startVoice();
+    await T.say("I need a swatch cooker for four people", 220, "", "I need a Svachh cooker for four people");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [ok && T.asked()[0] === "I need a Svachh cooker for four people", "asked " + JSON.stringify(T.asked()) + ", Whisper calls: " + T.sttCalls];
+  } },
+  whisperAgrees: { what: "Whisper agrees with Chrome: the answer already prepared is used, no extra wait", run: async function () {
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.until(function () { return T.answers() >= 1; }, 10000);
+    var fresh = T.calls.filter(function (c) { return !c.check; }).length;
+    return [ok && T.asked()[0] === "I need a cooker for four people" && fresh === 0, "asked " + JSON.stringify(T.asked()) + ", extra answer requests: " + fresh];
+  } },
+  whisperDown: { what: "Whisper fails: Chrome's words are used and the chat carries on", run: async function () {
+    T.sttDown = true;
+    await T.startVoice();
+    await T.say("I need a kettle");
+    var ok = await T.backToListening(1, 15000);
+    return [ok && T.asked()[0] === "I need a kettle", "asked " + JSON.stringify(T.asked())];
+  } },
+  whisperSlow: { what: "Whisper takes 6 s: after 2.5 s Chrome's words are used", run: async function () {
+    T.sttMs = 6000; T.whisper = function () { return "something else entirely"; };
+    await T.startVoice();
+    var t0 = performance.now();
+    await T.say("I need a kettle");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 12000);
+    var secs = (performance.now() - t0) / 1000;
+    return [ok && T.asked()[0] === "I need a kettle" && secs < 9, "asked " + JSON.stringify(T.asked()) + " after " + secs.toFixed(1) + " s"];
+  } },
+  whisperMalayalam: { what: "Malayalam: Chrome writes nonsense English, Whisper's Malayalam is what's asked", run: async function () {
+    await T.startVoice();
+    await T.say("and make one infrared cooktop very new", 220, "", "എനിക്ക് ഒരു infrared cooktop വേണം");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [ok && /[\u0D00-\u0D7F]/.test(T.asked()[0] || ""), "asked " + JSON.stringify(T.asked())];
+  } },
+  phoneBasic: { what: "Phone: ask, Whisper writes it down, the reply is read out, it listens again", run: async function () {
+    await T.startVoice();
+    await T.talk("I need a cooker for four people", 2000);
+    var ok = await T.until(function () { return T.answers() >= 1 && T.phoneListening(); }, 15000);
+    return [ok && T.asked()[0] === "I need a cooker for four people", "asked " + JSON.stringify(T.asked()) + ", listening again: " + T.phoneListening()];
+  } },
+  phoneTwoTurns: { what: "Phone: two questions in a row", run: async function () {
+    await T.startVoice();
+    await T.talk("I need a cooker for four people", 2000);
+    await T.until(function () { return T.answers() >= 1 && T.phoneListening(); }, 15000);
+    await T.sleep(300);
+    await T.talk("on gas", 900);
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
+    return [ok && T.asked()[1] === "on gas", "asked " + JSON.stringify(T.asked())];
+  } },
+  phoneNotFinished: { what: "Phone: \"I want a cooker for my…\" pause \"…mother\" is one question", run: async function () {
+    await T.startVoice();
+    await T.talk("I want a cooker for my", 1500);
+    await T.sleep(2600);
+    await T.talk("I want a cooker for my mother", 900);
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 12000);
+    return [ok && T.asked()[0] === "I want a cooker for my mother", "asked " + JSON.stringify(T.asked())];
+  } },
+  phoneNoise: { what: "Phone: a short click or cough doesn't start a question", run: async function () {
+    await T.startVoice();
+    T.truth = "cough"; T.level = 0.12; await T.sleep(130); T.level = 0.001;
+    await T.sleep(2500);
+    var none = T.asked().length === 0 && T.sttCalls === 0;
+    await T.talk("I need a kettle", 1500);
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [none && ok && T.asked()[0] === "I need a kettle", "Whisper calls for the click: " + (none ? 0 : "some") + ", asked " + JSON.stringify(T.asked())];
+  } },
+  phoneTapInterrupt: { what: "Phone: tap the mic while it talks: it stops and listens", run: async function () {
+    T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees. It works on gas and induction. It has a 5 year warranty. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.talk("I need a cooker for four people", 2000);
+    await T.until(function () { return T.synth.spoken.length >= 1; }, 10000);
+    await T.sleep(400);
+    T.root().querySelector(".mic").click();
+    await T.sleep(500);
+    var stopped = T.synth.cancels >= 1 && T.phoneListening();
+    await T.talk("show me the steel one", 1500);
+    var ok = await T.until(function () { return T.asked().some(function (a) { return /steel/.test(a); }); }, 10000);
+    return [stopped && ok, "stopped and listening: " + stopped + ", asked " + JSON.stringify(T.asked())];
+  } },
+  phoneEcho: { what: "Phone: its own voice through the speaker doesn't interrupt it", run: async function () {
+    await T.startVoice();
+    await T.talk("I need a cooker for four people", 2000);
+    await T.until(function () { return T.synth.spoken.length >= 1; }, 10000);
+    T.level = 0.12; // the speaker, heard by the microphone, while it talks
+    await T.until(function () { return T.answers() >= 1 && !T.synth.speaking && !T.synth.pending; }, 15000);
+    T.level = 0.001;
+    await T.sleep(1500);
+    return [T.synth.cancels === 0 && T.asked().length === 1, "times it cut itself off: " + T.synth.cancels + ", asked " + JSON.stringify(T.asked())];
+  } },
+  phoneWhisperDown: { what: "Phone: Whisper fails: it says it didn't catch that, and nothing wrong is sent", run: async function () {
+    T.sttDown = true;
+    await T.startVoice();
+    await T.talk("I need a kettle", 1500);
+    await T.sleep(2500);
+    await T.talk("I need a kettle", 1500);
+    var ok = await T.until(function () { return /didn't catch/.test(T.status()); }, 8000);
+    return [ok && T.asked().length === 0, "status \"" + T.status() + "\", asked " + JSON.stringify(T.asked())];
   } },
   micRestart: { what: "Chrome stops the mic mid-sentence; the words before and after are kept", run: async function () {
     await T.startVoice();

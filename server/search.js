@@ -24,6 +24,19 @@ const SYNONYMS = {
   "मिक्सी": "mixer grinder", "मिक्सर": "mixer grinder", "बर्तन": "cookware", "इंडक्शन": "induction",
 };
 
+// Whole phrases customers use that single-word synonyms get wrong: "induction
+// stove" isn't a gas stove, and a "frying pan" isn't an air fryer. Applied to
+// what the customer typed, before searching.
+const PHRASES = [
+  [/\binduction\s+(stove|chulh?a|chulah|burner|plate)s?\b/gi, "induction cooktop"],
+  [/\b(frying|fry)\s+pans?\b/gi, "fry pan"],
+  [/\b(istri|istiri|iron\s*box|press\s+machine|kapde\s+ki\s+press|(electric|clothes?|cloth)\s+iron)\b/gi, "dry iron steam iron"],
+  [/\b(iron|lohe\s+ki|lohe\s+ka|loha)\s+(kadai|kadhai|tawa|tava|pan|skillet)\b/gi, "cast iron $2"],
+  [/\b(cleaning\s+tools?|mops?|pocha|poncha)\b/gi, "magic mop cleanhome"],
+  [/\bcookware\s+set\b/gi, "cookware combo set"],
+];
+export const rewriteQuery = (q) => PHRASES.reduce((s, [re, to]) => s.replace(re, to), String(q ?? ""));
+
 export const tokenize = (s) =>
   String(s)
     .toLowerCase()
@@ -137,6 +150,8 @@ export class ProductIndex {
   // when that message names a kind of product, so a follow-up like "which one
   // is cheapest?" compares what was already shown instead of searching anew.
   search(query, k = 6, latest = query) {
+    query = rewriteQuery(query);
+    latest = rewriteQuery(latest);
     // "4 logon ke liye", "family of 4": a head count, not a product spec (the
     // reply still sees it), so it mustn't match "4 Burners".
     const cleaned = String(query).replace(PEOPLE, " ").replace(new RegExp(HEADS.source, "giu"), " ");
