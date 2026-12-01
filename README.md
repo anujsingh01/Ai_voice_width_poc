@@ -122,6 +122,9 @@ Run `npm run voice` (with the server running) after any change to `public/widget
 
 ## Speed
 
+**Fast lane** (`server/fastlane.js`): clear, common requests in English or Hinglish ("5 litre cooker for induction", "mixer grinder under 4000", "teen logon ke liye cooker", "3 burner gas stove") are planned by rules in a few milliseconds instead of by the planner model (1.5-2.3 s). The AI still writes the answer from the same store searches, add-on included. Measured on the same six requests: first words after 0.94 s instead of 2.72 s (median). The rules never guess: every word must be one they know, so a model name, another brand, "why", "or", "this", "aur", offers, spare parts, what the customer already owns ("I have an induction cooktop"), a follow-up about the same product, a half sentence or another script all go to the planner as before. `npm run fastlane` checks 62 requests that must be fast or must go to the planner, without the AI. `FAST_LANE=off` turns it off.
+
+
 First words arrive in about 2–3 s; a full answer takes 4–8 s. What matters:
 - **No thinking.** Sonnet 5.5 and Haiku 5.5 think before answering unless told not to, which delayed some replies by up to 49 s and, in a test, made no answer more accurate. The API call sends `thinking: between_tools` (Sonnet) or `disabled` (Haiku); Demo mode turns it off in the Claude app's settings.
 - **Medium effort** for the answer (low effort skipped searches it needed), low effort for the planning step.

@@ -1,0 +1,169 @@
+// The fast lane: clear, common product requests ("5 litre cooker for
+// induction", "mixer grinder under 4000", "dosa tawa chahiye") are planned here
+// by rules instead of by the planner model, which saves the 1.5-2.3 s the
+// planner takes before the first word. The answer is still written by the AI,
+// from the same store searches the planner would have asked for.
+//
+// The rules never guess. Every word must be one they know; any other word (a
+// model name, another brand, "why", "or", "this", "aur", a gasket, an offer, a
+// script other than English letters) returns null, and the request goes to the
+// planner exactly as before. So an unusual request is never worse off, only
+// slower.
+
+// Kinds of product, longest names first so "rice cooker" isn't read as "cooker".
+// query/category: the search the planner would run; addOn: the cross-sell
+// search it adds once the need is clear; decides: what must be known before
+// recommending (else the sale is still at "discover").
+const KINDS = [
+  { names: ["rice cookers", "rice cooker"], label: "rice cooker", query: "rice cooker", category: "Rice Cooker", decides: "budget" },
+  { names: ["induction cooktops", "induction cooktop", "induction stoves", "induction stove", "induction chulha", "induction plate"], label: "induction cooktop", query: "induction cooktop", category: "Induction Cooktops", decides: "budget", addOn: { query: "fry pan", category: "Fry Pan", induction: true } },
+  { names: ["pressure cookers", "pressure cooker", "pressure kukar", "cookers", "cooker", "kukar"], label: "pressure cooker", query: "pressure cooker", category: "Pressure Cookers", decides: "size", addOn: (n) => n.size && { query: `gasket ${n.size} litre`, category: "Accessories > Gaskets" } },
+  { names: ["mixer grinders", "mixer grinder", "mixers", "mixer", "mixies", "mixie", "mixi", "mixy"], label: "mixer grinder", query: "mixer grinder", category: "Mixer Grinder", decides: "budget", addOn: { query: "hand blender", category: "Hand Blender" } },
+  { names: ["gas stoves", "gas stove", "gas chulha", "gas chulhas", "chulha", "stoves", "stove"], label: "gas stove", query: "gas stove", category: "Gas Stove", decides: "budget", addOn: { query: "non-stick dosa tawa", category: "Dosa Tawa" } },
+  { names: ["dosa tawas", "dosa tawa", "dosa tava", "tawas", "tawa", "tava"], label: "tawa", query: "tawa", category: "", decides: "stove", addOn: { query: "fry pan", category: "Fry Pan" } },
+  { names: ["kadais", "kadai", "kadhai", "kadhais", "karahi", "kadhayi"], label: "kadai", query: "kadai", category: "Kadai", decides: "stove", addOn: { query: "fry pan", category: "Fry Pan" } },
+  { names: ["frying pans", "frying pan", "fry pans", "fry pan", "frypan"], label: "fry pan", query: "fry pan", category: "Fry Pan", decides: "stove", addOn: { query: "kadai", category: "Kadai" } },
+  { names: ["electric kettles", "electric kettle", "kettles", "kettle"], label: "electric kettle", query: "electric kettle", category: "Kettles", decides: "" },
+  { names: ["air fryers", "air fryer"], label: "air fryer", query: "air fryer", category: "Air Fryer", decides: "" },
+  { names: ["otg ovens", "otg oven", "otg"], label: "OTG", query: "otg", category: "OTG", decides: "" },
+  { names: ["kitchen chimneys", "kitchen chimney", "chimneys", "chimney"], label: "chimney", query: "chimney", category: "Chimney", decides: "budget" },
+  { names: ["sandwich makers", "sandwich maker"], label: "sandwich maker", query: "sandwich maker", category: "Sandwich Maker", decides: "" },
+  { names: ["hand blenders", "hand blender"], label: "hand blender", query: "hand blender", category: "Hand Blender", decides: "" },
+];
+const COOKWARE = new Set(["pressure cooker", "tawa", "kadai", "fry pan"]);
+
+const MATERIALS = [
+  [/\b(stainless steel|steel|ss)\b/, "stainless steel"],
+  [/\bhard anodi[sz]ed\b/, "hard anodised"],
+  [/\b(tri-?ply)\b/, "triply"],
+  [/\b(aluminium|aluminum)\b/, "aluminium"],
+  [/\b(non-? ?stick)\b/, "non-stick"],
+  [/\bceramic\b/, "ceramic"],
+  [/\bcast iron\b/, "cast iron"],
+];
+
+const WORDS_FOR_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, saat: 7 };
+const PEOPLE = /\b(?:for|family of|we are|hum|ham)?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|ek|do|teen|chaar|char|paanch|panch|chhe|chhah|saat)\s*(?:people|persons?|members?|log|logon|logo)\b/;
+const SIZE = /\b(\d{1,2}(?:\.\d)?)\s*-?\s*(?:l|ltr|ltrs|litre|litres|liter|liters)\b/;
+const CM = /\b(\d{2})\s*-?\s*cm\b/;
+const WATTS = /\b(\d{3,4})\s*-?\s*(?:w|watt|watts)\b/;
+const BURNERS = /\b([2-5]|two|three|four|five)\s*-?\s*burners?\b/;
+const BUDGET = [
+  /\b(?:under|below|within|less than|upto|up to|max|maximum|budget(?: is| of)?|around)\s*(?:rs\.?|inr|₹)?\s*(\d[\d,]*)\s*(k)?\b(?:\s*(?:rs|rupees|rupaye|rupay))?/,
+  /(?:rs\.?|₹)?\s*\b(\d[\d,]*)\s*(k)?\s*(?:rs|rupees|rupaye|rupay)?\s*(?:tak|ke andar|ke under|se kam|ke neeche|ke niche|ka budget|budget)\b/,
+];
+const CHEAPEST = /\b(cheapest|cheap|lowest price|low price|sasta|sasti|saste|price|prices|cost|rate)\b/;
+const INDUCTION = /\b(?:for|on|to use on|ke liye|wala|wali)?\s*induction\b/;
+const GAS = /\b(?:for|on)?\s*gas\b/;
+
+// Words that carry no need of their own: requests, fillers, Hinglish glue.
+const KNOWN = new Set(`i i'm im am we we're are want wanted need needed looking look searching search for a an the some any me my our us show suggest recommend
+please pls plz can you could would like to buy get purchase which what is one ones best good great nice top quality do have has there available in with of on
+family people person persons members member home house kitchen cooking daily use size good hi hello hey ok okay so just electric burner burners litre litres
+liter liters l ltr ltrs cm w watt watts rs inr rupees rupaye rupay k under below within less than upto up max maximum budget around price prices cost rate
+cheap cheapest lowest low sasta sasti saste mujhe muje mujhko hume humein hamein hum ham ek koi chahiye chaiye chahie chaahiye chahte chahta chahti dikhao dikha
+dikhaiye batao bataiye bataye suggest karo kijiye kariye ke ka ki liye lie wala wali wale hai hain kya acha accha achha achchha badhiya sabse bahut apne mere mera
+meri hamare ghar log logon logo tak andar se kam neeche niche induction gas dosa two three four five six seven eight one ek do teen char chaar paanch panch
+chhe chhah saat`.split(/\s+/));
+// Words a sentence can't end on: the customer is still talking.
+const JOINERS = new Set("for of with a an the my our under below within and or but to in on from ke ka ki mere mera meri aur ya lekin".split(" "));
+
+// The needs a message states, from any user turn.
+export function needsIn(text) {
+  const t = ` ${text.toLowerCase()} `;
+  const n = {};
+  const p = t.match(PEOPLE);
+  if (p) n.people = WORDS_FOR_NUMBERS[p[1]] ?? Number(p[1]);
+  const s = t.match(SIZE);
+  if (s) n.size = Number(s[1]);
+  for (const re of BUDGET) {
+    const b = t.match(re);
+    if (b) { n.budget = Number(b[1].replace(/,/g, "")) * (b[2] ? 1000 : 1); break; }
+  }
+  if (INDUCTION.test(t) && !/\binduction (cooktop|stove|chulha|plate)/.test(t)) n.stove = "induction";
+  else if (GAS.test(t) && !/\bgas (stove|chulha)/.test(t)) n.stove = "gas";
+  for (const [re, m] of MATERIALS) if (re.test(t)) { n.material = m; break; }
+  return n;
+}
+
+function kindIn(text) {
+  for (const k of KINDS) for (const name of k.names) {
+    const re = new RegExp(`\\b${name.replace(/ /g, "\\s+")}\\b`);
+    if (re.test(text)) return { kind: k, rest: text.replace(re, " ") };
+  }
+  return null;
+}
+
+// A plan like the planner's ({done, searches, policy, shopper, stage,
+// objection}), or null to use the planner. userTurns: what the customer typed
+// or said, oldest first, the latest last (without notes the server adds).
+export function fastPlan(userTurns, { spoken = "" } = {}) {
+  const latest = String(userTurns.at(-1) ?? "").trim();
+  if (!latest || latest.length > 120) return null;
+  if (spoken && !/^(english|hindi)$/i.test(spoken)) return null; // the rules speak English and Hinglish only
+  if (/[^\x00-\x7F₹]/.test(latest)) return null; // another script
+  let text = latest.toLowerCase().replace(/[?!.,]+/g, " ").replace(/\s+/g, " ").trim();
+  const words = text.split(" ");
+  if (words.length > 14 || JOINERS.has(words.at(-1))) return null;
+  // What they own or already use ("I have an induction cooktop", "mere paas
+  // gas stove hai") describes their kitchen, not what they want: the planner.
+  if (/\b(i|we)\s+(have|has|own|use|got|bought|already)\b|\b(mere|mera|hamare|humare) paas\b|\balready\b|\bpurana\b|\bold\b/.test(text)) return null;
+  const found = kindIn(text);
+  if (!found) return null;
+  const { kind } = found;
+  // "induction cooker" may mean a cooktop or a cooker for induction: the planner decides.
+  if (kind.label === "pressure cooker" && /\binduction\s+cookers?\b/.test(text) && !/\bpressure\b/.test(text)) return null;
+  // Two kinds in one request ("cooker and kadai", "gas stove tawa"): the planner.
+  if (kindIn(found.rest)) return null;
+  // Every other word must be known; numbers only as sizes, people, watts or budgets.
+  const leftover = found.rest
+    .replace(new RegExp(PEOPLE.source, "g"), " ").replace(new RegExp(SIZE.source, "g"), " ").replace(new RegExp(CM.source, "g"), " ")
+    .replace(new RegExp(WATTS.source, "g"), " ").replace(new RegExp(BURNERS.source, "g"), " ")
+    .replace(new RegExp(BUDGET[0].source, "g"), " ").replace(new RegExp(BUDGET[1].source, "g"), " ")
+    .replace(/\bglass top\b/g, " ")
+    .replace(new RegExp(MATERIALS.map(([re]) => re.source).join("|"), "g"), " ")
+    .split(/\s+/).filter((w) => w && !KNOWN.has(w));
+  if (leftover.length) return null;
+  // A follow-up about the same kind of product carries earlier needs (the
+  // planner keeps the family size from three turns ago): the planner.
+  const earlier = userTurns.slice(0, -1).map((t) => String(t).toLowerCase());
+  if (earlier.some((t) => kindIn(t)?.kind === kind)) return null;
+
+  const now = needsIn(latest);
+  const t = ` ${text} `;
+  // Search: the kind with what this message asks for.
+  const search = { query: kind.query, category: kind.category };
+  let size = now.size;
+  if (!size && now.people && kind.label === "pressure cooker") size = now.people <= 2 ? 3 : now.people === 3 ? 3.5 : now.people === 4 ? 5 : now.people <= 6 ? 7.5 : 10;
+  if (size && kind.label === "pressure cooker") { search.query = `pressure cooker ${size} litre`; search.size_litres = size; }
+  else if (size) search.size_litres = size;
+  if (kind.label === "tawa" && /\bdosa\b/.test(t)) { search.query = "dosa tawa"; search.category = "Dosa Tawa"; }
+  const cm = t.match(CM);
+  if (cm) search.query += ` ${cm[1]} cm`;
+  const w = t.match(WATTS);
+  if (w) search.query = `${search.query} ${w[1]}W`;
+  const burners = t.match(BURNERS);
+  if (burners && kind.label === "gas stove") search.query = `${WORDS_FOR_NUMBERS[burners[1]] ?? burners[1]} burner gas stove`;
+  if (/\bglass top\b/.test(t) && kind.label === "gas stove") search.query = `glass top ${search.query}`;
+  if (now.material) search.material = now.material;
+  if (now.stove === "induction" && COOKWARE.has(kind.label)) search.induction = true;
+  if (now.budget) search.max_price = now.budget;
+  if (CHEAPEST.test(t) && !now.budget) search.sort = "price_low_to_high";
+  if (!search.category) delete search.category;
+
+  // What the salesperson knows so far, from every turn.
+  const all = needsIn(userTurns.join(" \n "));
+  const shopper = { for: kind.label };
+  if (all.people) shopper.people = all.people;
+  if (all.stove) shopper.stove = all.stove;
+  if (all.budget) shopper.budget = all.budget;
+  if (all.material) shopper.prefers = all.material;
+  const known = { size: size || all.people, budget: now.budget || w || burners, stove: all.stove || kind.label === "pressure cooker" };
+  const stage = kind.decides && !known[kind.decides] ? "discover" : "choose";
+
+  const searches = [search];
+  const addOn = typeof kind.addOn === "function" ? kind.addOn({ size }) : kind.addOn;
+  // The add-on suits the same stove: a fry pan for an induction kadai works on induction.
+  if (stage === "choose" && addOn) searches.push(search.induction && !addOn.induction && COOKWARE.has(kind.label) ? { ...addOn, induction: true } : addOn);
+  return { done: true, searches, policy: "", shopper, stage, objection: "", fast: true };
+}

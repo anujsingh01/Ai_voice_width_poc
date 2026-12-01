@@ -33,7 +33,7 @@ const GREETING = /^\s*(hi|hello|hey|namaste|hii+)\b[\s!.]*$/i;
 const LEAVING = /\b(think about it|just browsing|just looking|sochta|sochti|baad mein|later)\b/i;
 const fullyOut = (d) => d.kind === "product" && !d.inStock && !(d.variants ?? []).some((v) => v.inStock);
 
-function check(reply, turns, voice, sell, turn) {
+function check(reply, turns, voice, sell, turn, before = []) {
   const flags = [];
   // Sales: a product question should end with a recommendation and a next step.
   if (sell && !GREETING.test(turn) && !LEAVING.test(turn)) {
@@ -50,8 +50,10 @@ function check(reply, turns, voice, sell, turn) {
     else linked.push(d);
   }
   const allowed = new Set([...linked.flatMap(prices), ...POLICY_AMOUNTS]);
-  // "only ₹75 more" or "about ₹9,180 in all": a difference or total of linked prices.
-  const own = linked.flatMap(prices);
+  // "only ₹75 more" or "about ₹9,180 in all": a difference or total of linked
+  // prices, here or in earlier replies ("₹1,020 cheaper than the earlier combo").
+  const earlier = before.flatMap((r) => [...r.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => byUrl.get(m[1].split("#")[0])).filter(Boolean));
+  const own = [...linked, ...earlier].flatMap(prices);
   for (const a of own) for (const b of own) if (a > b) allowed.add(a - b);
   let sums = new Set([0]);
   for (const d of new Set(linked)) sums = new Set([...sums, ...[...sums].flatMap((s) => prices(d).map((p) => s + p))]);
@@ -119,7 +121,7 @@ for (const [i, q] of questions.entries()) {
     messages.push({ role: "user", content: turn });
     const { reply, firstSec, totalSec } = await ask(messages, q.mode, visitor);
     messages.push({ role: "assistant", content: reply || "(empty)" });
-    replies.push({ turn, reply, firstSec, totalSec, ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn) });
+    replies.push({ turn, reply, firstSec, totalSec, ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn, replies.map((r) => r.reply)) });
   }
   // Sales engine: never ask again what the shopper already said, and close
   // the sale (point to Add to cart) when they say they'll buy.

@@ -25,6 +25,7 @@ import { AnswerCache, questionKey, fingerprint, normalize } from "./cache.js";
 import { Verify, whatsappReady } from "./verify.js";
 import { salesNote, storeOffers, styleFor } from "./sales.js";
 import { startWhisper, transcribe } from "./stt.js";
+import { fastPlan } from "./fastlane.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -241,6 +242,9 @@ async function handleChat(req, res) {
   // The script the customer typed in: a Malayalam question with English
   // product words ("electric iron") was sometimes answered in Manglish.
   const wrote = !spoken && scriptOf(last.content);
+  const asked = last.content; // the customer's own words, before the page note below
+  // "Talk to me in Tamil" typed in English letters: their choice of language wins.
+  const namedLanguage = messages.some((m) => m.role === "user" && /\b(hindi|tamil|telugu|bengali|bangla|marathi|gujarati|kannada|malayalam|english)\b/i.test(String(m.content)));
   const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
   if (page?.kind === "product") last.content = `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)\n${last.content}`;
 
@@ -275,7 +279,10 @@ async function handleChat(req, res) {
   let found = "";
   const gone = new AbortController(); // the widget dropped the request (the customer kept talking)
   res.on("close", () => res.writableEnded || gone.abort());
-  const plan = parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
+  // A clear, common request is planned by rules (fastlane.js), 1.5-2 s sooner;
+  // anything else, or FAST_LANE=off, goes to the planner model.
+  const fast = process.env.FAST_LANE === "off" ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken });
+  const plan = fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   // Voice turns sent at a pause: first say whether the customer has finished.
   // If they haven't, stop here and let the widget keep listening.
@@ -287,7 +294,7 @@ async function handleChat(req, res) {
   if (!gate.internal) verify.count({ ...who, phone: gate.phone });
   if (plan) {
     found = runPlan(index, plan, last.content);
-    if (process.env.DEBUG) console.log(`plan (${Date.now() - started} ms): ${JSON.stringify(plan)}`);
+    if (process.env.DEBUG) console.log(`plan (${plan.fast ? "fast lane, " : ""}${Date.now() - started} ms): ${JSON.stringify(plan)}`);
   }
   else {
     // The latest question weighted most, plus recent user turns so follow-ups
@@ -309,7 +316,7 @@ async function handleChat(req, res) {
   const style = styleFor(visitor);
   const note = style === "engine" ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
   const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${spoken}|${qKey}`;
-  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote);
+  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote || (spoken ? "" : "latin"));
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
@@ -338,6 +345,8 @@ async function handleChat(req, res) {
       { type: "text", text: `<store_search_results>\n${found || "(No searches were needed for this message.)"}\n</store_search_results>` },
       ...(note ? [{ type: "text", text: note }] : []),
       ...(wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
+      // English letters (English or Hinglish): replies sometimes slipped into Devanagari ("Bढ़िया").
+      ...(!wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage ? [{ type: "text", text: "(The customer wrote in English letters. Reply only in English letters, Hinglish included; no Devanagari or other scripts.)" }] : []),
       ...(spoken ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
       { type: "text", text: last.content },
