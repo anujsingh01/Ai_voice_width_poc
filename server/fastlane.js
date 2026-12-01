@@ -63,7 +63,7 @@ family people person persons members member home house kitchen cooking daily use
 liter liters l ltr ltrs cm w watt watts rs inr rupees rupaye rupay k under below within less than upto up max maximum budget around price prices cost rate
 cheap cheapest lowest low sasta sasti saste mujhe muje mujhko hume humein hamein hum ham ek koi chahiye chaiye chahie chaahiye chahte chahta chahti dikhao dikha
 dikhaiye batao bataiye bataye suggest karo kijiye kariye ke ka ki liye lie wala wali wale hai hain kya acha accha achha achchha badhiya sabse bahut apne mere mera
-meri hamare ghar log logon logo tak andar se kam neeche niche induction gas dosa two three four five six seven eight one ek do teen char chaar paanch panch
+meri hamare ghar log logon logo tak andar se kam neeche niche pe par induction gas dosa two three four five six seven eight one ek do teen char chaar paanch panch
 chhe chhah saat`.split(/\s+/));
 // Words a sentence can't end on: the customer is still talking.
 const JOINERS = new Set("for of with a an the my our under below within and or but to in on from ke ka ki mere mera meri aur ya lekin".split(" "));
@@ -94,20 +94,92 @@ function kindIn(text) {
   return null;
 }
 
+// The questions the fast lane's replies end with (fastreply.js), so the answer
+// to one is understood as a follow-up, and the closes that ask "this one?",
+// where a plain yes means they'll take it.
+export const ASKS = {
+  size: { en: "How many people do you usually cook for?", hi: "Ghar mein kitne log hain?" },
+  stove: { en: "Do you cook on gas or induction?", hi: "Aap gas pe banate hain ya induction pe?" },
+  budget: { en: "What budget do you have in mind?", hi: "Aapka budget kitna hai?" },
+};
+export const TAKE_IT = ["Shall we go with this one?", "Does that sound right for you?", "Sound good?", "Yeh theek rahega?", "Yeh chalega?"];
+export const CLOSES = {
+  en: ["If it suits you, tap Add to cart on the card. Want to see another option?", "You can add it from the card right here. Shall I show you a different one too?", "Tap the card to add it to your cart, or tell me if you'd like something else."],
+  hi: ["Pasand aaye toh card pe Add to cart dabaiye, ya koi aur option dikhaun?", "Theek lage toh card se cart mein daal dijiye. Kuch aur dekhna hai?", "Card pe Add to cart dabake le sakte hain. Koi aur size ya model dekhna hai?"],
+  // Spoken: only "this one?" questions, so a plain yes clearly means they'll take it.
+  voiceEn: TAKE_IT.slice(0, 3),
+  voiceHi: TAKE_IT.slice(3),
+};
+const ALL_CLOSES = Object.values(CLOSES).flat();
+// "I'll take it", "le lunga", "this one": they've decided.
+const READY = /^(?:(?:ok|okay|haan|ha|ji|yes|theek hai|thik hai|sure|great|perfect|accha|achha)\s+)*(?:i'?ll take (?:it|this|this one|that one)|i will take (?:it|this)|i want this(?: one)?|this one|book it|order it|add it|le lunga|le lungi|le lenge|le leta hoon|le leti hoon|yahi chahiye|yehi chahiye|yahi lunga|chalega)(?:\s+(?:please|pls|ji|then))?$/;
+// A plain yes, which means "I'll take it" only after "Shall we go with this one?".
+const YES = /^(?:yes|yeah|yep|ok|okay|sure|haan|haan ji|ha|ji|ji haan|theek hai|thik hai|perfect|great|done|chalega|bilkul)(?:\s+(?:please|pls|ji|sure))?$/;
+const ANSWER_NUMBER = "(\\d{1,2}|one|two|three|four|five|six|seven|eight|ek|do|teen|chaar|char|paanch|panch|chhe|chhah|saat)";
+
 // A plan like the planner's ({done, searches, policy, shopper, stage,
 // objection}), or null to use the planner. userTurns: what the customer typed
 // or said, oldest first, the latest last (without notes the server adds).
-export function fastPlan(userTurns, { spoken = "" } = {}) {
+// lastReply: the assistant's previous reply, for follow-ups.
+export function fastPlan(userTurns, { spoken = "", lastReply = "" } = {}) {
   const latest = String(userTurns.at(-1) ?? "").trim();
   if (!latest || latest.length > 120) return null;
   if (spoken && !/^(english|hindi)$/i.test(spoken)) return null; // the rules speak English and Hinglish only
   if (/[^\x00-\x7F₹]/.test(latest)) return null; // another script
-  let text = latest.toLowerCase().replace(/[?!.,]+/g, " ").replace(/\s+/g, " ").trim();
+  // Punctuation goes, but not the point in "7.5 litre".
+  const text = latest.toLowerCase().replace(/[?!,]+|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim();
+  const last = String(lastReply).trim();
+
+  // They've decided, right after a fast reply: the closing reply (fastreply.js).
+  if (ALL_CLOSES.some((c) => last.endsWith(c)) && (READY.test(text) || (YES.test(text) && TAKE_IT.some((c) => last.endsWith(c))))) {
+    const all = needsIn(userTurns.join(" \n "));
+    return { done: true, searches: [], policy: "", shopper: shopperFrom(all, kindIn(String(userTurns.slice(0, -1).reverse().find((t) => kindIn(String(t).toLowerCase())) ?? "").toLowerCase())?.kind), stage: "ready", objection: "", fast: true, ready: true };
+  }
+  // The answer to the question a fast reply just asked ("4", "gas pe", "5000
+  // tak"): the earlier request with this detail added.
+  const asked = Object.entries(ASKS).find(([, q]) => last.endsWith(q.en) || last.endsWith(q.hi))?.[0];
+  if (asked && !kindIn(text)) {
+    const before = userTurns.slice(0, -1).reverse().find((t) => kindIn(String(t).toLowerCase()));
+    if (!before || /[^\x00-\x7F₹]/.test(before)) return null;
+    let answer = "";
+    if (asked === "size") {
+      const n = text.match(new RegExp(`^(?:(?:we are|we're|hum|ham|total|about)\\s+)?${ANSWER_NUMBER}(?:\\s+(?:hain|hai|log|logon|people|persons|members|of us|ka family|family))*$`));
+      const l = text.match(SIZE);
+      answer = n ? `for ${n[1]} people` : l && text.replace(SIZE, "").trim() === "" ? `${l[1]} litre` : "";
+    } else if (asked === "stove") {
+      const m = text.match(/^(?:on |for )?(gas|induction)(?: (?:pe|par|stove|chulha|hai|pe banate hain|par banate hain))*$/);
+      answer = m ? `for ${m[1]}` : "";
+    } else if (asked === "budget") {
+      const m = text.match(/^(?:around |about |under |below |within |max |upto |up to )?(?:rs\.? ?|₹ ?)?(\d[\d,]*)\s*(k)?(?: (?:rs|rupees|tak|ke andar|max|maximum))*$/);
+      answer = m ? `under ${m[1]}${m[2] ? "k" : ""}` : "";
+    }
+    if (!answer) return null;
+    return planFor(`${String(before).toLowerCase().replace(/[?!,]+|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim()} ${answer}`, [...userTurns.slice(0, -1), `${before} ${answer}`]);
+  }
+
   const words = text.split(" ");
   if (words.length > 14 || JOINERS.has(words.at(-1))) return null;
   // What they own or already use ("I have an induction cooktop", "mere paas
   // gas stove hai") describes their kitchen, not what they want: the planner.
   if (/\b(i|we)\s+(have|has|own|use|got|bought|already)\b|\b(mere|mera|hamare|humare) paas\b|\balready\b|\bpurana\b|\bold\b/.test(text)) return null;
+  const found = kindIn(text);
+  // A follow-up about the same kind of product carries earlier needs (the
+  // planner keeps the family size from three turns ago): the planner.
+  if (found && userTurns.slice(0, -1).some((t) => kindIn(String(t).toLowerCase())?.kind === found.kind)) return null;
+  return planFor(text, userTurns);
+}
+
+function shopperFrom(all, kind) {
+  const shopper = kind ? { for: kind.label } : {};
+  if (all.people) shopper.people = all.people;
+  if (all.stove) shopper.stove = all.stove;
+  if (all.budget) shopper.budget = all.budget;
+  if (all.material) shopper.prefers = all.material;
+  return shopper;
+}
+
+// The plan for one clear request (text: lower case, no punctuation).
+function planFor(text, userTurns) {
   const found = kindIn(text);
   if (!found) return null;
   const { kind } = found;
@@ -124,12 +196,8 @@ export function fastPlan(userTurns, { spoken = "" } = {}) {
     .replace(new RegExp(MATERIALS.map(([re]) => re.source).join("|"), "g"), " ")
     .split(/\s+/).filter((w) => w && !KNOWN.has(w));
   if (leftover.length) return null;
-  // A follow-up about the same kind of product carries earlier needs (the
-  // planner keeps the family size from three turns ago): the planner.
-  const earlier = userTurns.slice(0, -1).map((t) => String(t).toLowerCase());
-  if (earlier.some((t) => kindIn(t)?.kind === kind)) return null;
 
-  const now = needsIn(latest);
+  const now = needsIn(text);
   const t = ` ${text} `;
   // Search: the kind with what this message asks for.
   const search = { query: kind.query, category: kind.category };
@@ -153,11 +221,7 @@ export function fastPlan(userTurns, { spoken = "" } = {}) {
 
   // What the salesperson knows so far, from every turn.
   const all = needsIn(userTurns.join(" \n "));
-  const shopper = { for: kind.label };
-  if (all.people) shopper.people = all.people;
-  if (all.stove) shopper.stove = all.stove;
-  if (all.budget) shopper.budget = all.budget;
-  if (all.material) shopper.prefers = all.material;
+  const shopper = shopperFrom(all, kind);
   const known = { size: size || all.people, budget: now.budget || w || burners, stove: all.stove || kind.label === "pressure cooker" };
   const stage = kind.decides && !known[kind.decides] ? "discover" : "choose";
 

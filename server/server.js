@@ -26,6 +26,7 @@ import { Verify, whatsappReady } from "./verify.js";
 import { salesNote, storeOffers, styleFor } from "./sales.js";
 import { startWhisper, transcribe } from "./stt.js";
 import { fastPlan } from "./fastlane.js";
+import { fastReply } from "./fastreply.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -281,7 +282,8 @@ async function handleChat(req, res) {
   res.on("close", () => res.writableEnded || gone.abort());
   // A clear, common request is planned by rules (fastlane.js), 1.5-2 s sooner;
   // anything else, or FAST_LANE=off, goes to the planner model.
-  const fast = process.env.FAST_LANE === "off" ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken });
+  const lastReply = String(messages.slice(0, -1).filter((m) => m.role === "assistant").at(-1)?.content ?? "");
+  const fast = process.env.FAST_LANE === "off" ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
   const plan = fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   // Voice turns sent at a pause: first say whether the customer has finished.
@@ -305,6 +307,19 @@ async function handleChat(req, res) {
     found = guess.map((d) => formatDoc(d, wantsDetail(last.content))).join("\n\n---\n\n");
   }
   const docs = productsIn(found);
+
+  // The fast lane's own reply (fastreply.js): written from sentence patterns
+  // and the store's data in milliseconds, no AI. null: the AI answers below.
+  const quick = plan?.fast && process.env.FAST_REPLY !== "off" ? fastReply(index, plan, asked, { voice: body.mode === "voice", lastReply }) : null;
+  if (quick) {
+    const ms = Math.max(1, Date.now() - started);
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+    if (body.turnCheck) res.write("\u0006");
+    usage.message({ visitor, tier: "fast", model: "fastlane", mode: body.mode === "voice" ? "voice" : "text", usage: {}, firstMs: ms, totalMs: ms, stage: plan.stage, style: styleFor(visitor) });
+    if (process.env.DEBUG) console.log(`fast reply (${ms} ms): ${quick.text}`);
+    // A spoken reply has no link: its product is given so the card still shows.
+    return res.end(quick.text + cardTrailer(`${quick.text} ${quick.docs.map((d) => d.url).join(" ")}`, quick.docs, asked));
+  }
 
   // A first question asked before, with the same search results as then: send
   // the answer written then. Any change in a price, discount, stock or the

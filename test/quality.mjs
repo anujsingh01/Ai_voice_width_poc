@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { capacities } from "../server/search.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = process.argv[2] ?? "http://localhost:3030";
@@ -76,7 +77,17 @@ function check(reply, turns, voice, sell, turn, before = []) {
     if (digits.length >= 10 && !PHONES.has(digits)) flags.push(`unknown phone number: ${m[1]}`);
   }
   if (BRAND_CLAIM.test(reply)) flags.push(`range claim: "${reply.match(BRAND_CLAIM)[0]}"`);
-  if (STORE_CLAIM.test(reply)) flags.push(`store-wide claim: "${reply.match(STORE_CLAIM)[0]}"`);
+  // "Most affordable" is fine when it's true: no cheaper in-stock single product of that type in the catalogue.
+  // A material or size the customer asked for narrows "most affordable" to those;
+  // the material is read from the name first (some hard anodised pages say "Stainless Steel").
+  const askedSize = Number(turn.match(/(\d+(?:\.\d+)?)\s*(?:l|litre|litres|ltr)\b/i)?.[1]) || 0;
+  const askedMaterial = turn.match(/stainless steel|steel|aluminium|hard anodi[sz]ed|triply|non-?stick|cast iron|glass/i)?.[0]?.toLowerCase().replace("stainless ", "");
+  const materialOf = (x) => (x.title.match(/hard anodi[sz]ed|stainless steel|triply|tri-ply|aluminium|cast iron|non-?stick|glass/i)?.[0] ?? x.specs?.Material ?? "").toLowerCase();
+  const priceAt = (x) => (askedSize ? x.variants.find((v) => v.inStock && parseFloat(v.label) === askedSize)?.price ?? (capacities(x).includes(askedSize) && !x.variants.length ? x.price : null) : x.price);
+  const provenCheapest = /\bmost affordable\b/i.test(reply) && linked.length === 1 && priceAt(linked[0]) && !catalog.some((x) => x.kind === "product" && x.inStock && priceAt(x) && priceAt(x) < priceAt(linked[0])
+    && x.category.split(">").slice(0, 2).join(">") === linked[0].category.split(">").slice(0, 2).join(">") && !/\b(combo|set|pack)\b|\s[&+]\s|\d\s*l,\s*\d/i.test(x.title)
+    && (!askedMaterial || materialOf(x).includes(askedMaterial)));
+  if (STORE_CLAIM.test(reply) && !provenCheapest) flags.push(`store-wide claim: "${reply.match(STORE_CLAIM)[0]}"`);
   if (ROBOTIC.test(reply)) flags.push(`bot phrase: "${reply.match(ROBOTIC)[0]}"`);
   // No sales data, so no popularity claims.
   const POPULAR = /best[- ]?sell|customer favou?rite|flying off|most popular|top[- ]selling|fast[- ]selling|bestseller|sabse zyada bik/i;
