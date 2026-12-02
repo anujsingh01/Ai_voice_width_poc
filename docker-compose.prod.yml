@@ -9,6 +9,10 @@ services:
       - data:/app/data
       - ./app.env:/app/.env      # keys and settings saved by /admin.html
     networks: [edge]
+    # Whisper speech-to-text runs on the VM itself (deploy/whisper-setup.sh);
+    # with WHISPER_URL=http://host.docker.internal:8178 in app.env the chat uses it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 networks:
   edge:

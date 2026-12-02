@@ -52,6 +52,28 @@ Once a week the whole website is read again at the store's 10-second crawl delay
 30 19 * * 6 /opt/prestige-chat/deploy/refresh.sh
 ```
 
+## Speech to text on the Azure VM (Whisper)
+
+Without Whisper the live site hears customers through the browser's own recogniser, set to Indian English: English, Hindi and Hinglish work, but spoken Tamil, Malayalam, Telugu, Bengali, Gujarati, Kannada and Marathi come out wrong. Whisper detects the language itself. It's free and runs on the VM.
+
+1. Copy `deploy/whisper-setup.sh` to the VM and run it:
+   ```bash
+   sudo bash whisper-setup.sh
+   ```
+   It builds whisper.cpp, downloads the large-v3-turbo model (about 550 MB), prints how long 11 s of speech takes on this VM, and starts the `whisper` service on the Docker bridge address (not reachable from the internet).
+2. Check the time it printed. About 1.5 s is what a Mac M4 does. The widget waits up to 2.5 s on a computer (then uses the browser's words) and 6 s on a phone. If it's much slower, run it again with `sudo MODEL=small bash whisper-setup.sh` (faster, less accurate for Tamil and Malayalam) or use a VM with more processors.
+3. Add this line to `/opt/ai-width/app.env`:
+   ```
+   WHISPER_URL=http://host.docker.internal:8178
+   ```
+4. Restart the chat container:
+   ```bash
+   cd /opt/ai-width && docker compose -f docker-compose.prod.yml up -d --force-recreate chat
+   ```
+5. `https://<your domain>/api/health` should now show `"stt":"whisper"`.
+
+`systemctl status whisper` and `journalctl -u whisper -n 50` show how it's doing. To turn it off, remove the line from `app.env` and restart the container; the widget goes back to the browser's recogniser.
+
 ## 5. Put it on the shop
 
 Ask the Magento team to add this one line before `</body>` in the theme. In the Magento admin, that's Content → Design → Configuration → HTML Head → Scripts and Style Sheets.
