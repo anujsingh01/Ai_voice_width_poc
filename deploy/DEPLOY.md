@@ -56,6 +56,8 @@ Once a week the whole website is read again at the store's 10-second crawl delay
 
 Without Whisper the live site hears customers through the browser's own recogniser, set to Indian English: English, Hindi and Hinglish work, but spoken Tamil, Malayalam, Telugu, Bengali, Gujarati, Kannada and Marathi come out wrong. Whisper detects the language itself. It's free and runs on the VM.
 
+**One click:** GitHub → Actions → **Whisper setup** → Run workflow. It does steps 1-4 below over the deploy's SSH access, and switches Whisper on only if 11 s of speech takes 6 s or less on the VM (otherwise it stays installed but off). By hand:
+
 1. Copy `deploy/whisper-setup.sh` to the VM and run it:
    ```bash
    sudo bash whisper-setup.sh

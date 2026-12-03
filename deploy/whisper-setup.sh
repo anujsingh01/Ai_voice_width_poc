@@ -44,7 +44,11 @@ echo "== Speed test (11 s of speech):"
 start=$(date +%s.%N)
 "$DIR/src/build/bin/whisper-cli" -m "$DIR/ggml-$MODEL.bin" -f "$DIR/src/samples/jfk.wav" -l auto -nt -t "$THREADS" -ac 768 2>/dev/null
 end=$(date +%s.%N)
-echo "== Took $(awk "BEGIN{printf \"%.1f\", $end - $start}") s"
+SECS="$(awk "BEGIN{printf \"%.1f\", $end - $start}")"
+echo "== Took $SECS s"
+# For the one-click setup (.github/workflows/whisper.yml): how fast, and where.
+echo "$SECS" > "$DIR/speed.txt"
+echo "$BIND" > "$DIR/bind.txt"
 
 cat > /etc/systemd/system/whisper.service <<EOF
 [Unit]

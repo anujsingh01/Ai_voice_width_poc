@@ -1,0 +1,59 @@
+name: Whisper setup
+
+# One click (Actions -> Whisper setup -> Run workflow): installs Whisper
+# speech-to-text on the Azure VM with deploy/whisper-setup.sh, times it, and
+# switches it on for the chat only if it's fast enough for phones (11 s of
+# speech in 6 s or less). Otherwise it stays installed but off, and the chat
+# keeps using the browser's recogniser.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Whisper model (small is faster, less accurate for Tamil and Malayalam)"
+        type: choice
+        options: [large-v3-turbo-q5_0, small]
+        default: large-v3-turbo-q5_0
+
+concurrency: deploy-azure
+
+jobs:
+  whisper:
+    runs-on: ubuntu-latest
+    environment: azure-vm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the setup script to the VM
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          source: deploy/whisper-setup.sh
+          target: /tmp/whisper-setup
+          strip_components: 1
+      - name: Install, time, and switch on if fast enough
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          command_timeout: 45m
+          script_stop: true
+          script: |
+            sudo MODEL=${{ inputs.model }} bash /tmp/whisper-setup/whisper-setup.sh
+            SECS="$(cat /opt/whisper/speed.txt)"
+            BIND="$(cat /opt/whisper/bind.txt)"
+            echo "== Whisper answers on the VM:"
+            curl -s --max-time 60 -F file=@/opt/whisper/src/samples/jfk.wav -F response_format=json "http://$BIND:8178/inference"
+            echo
+            if awk "BEGIN{exit !($SECS <= 6)}"; then
+              cd /opt/ai-width
+              grep -q '^WHISPER_URL=' app.env || echo 'WHISPER_URL=http://host.docker.internal:8178' | sudo tee -a app.env >/dev/null
+              docker compose -f docker-compose.prod.yml up -d --force-recreate chat
+              sleep 10
+              echo "== Chat health (should say \"stt\":\"whisper\"):"
+              docker exec ai-width-chat node -e "fetch('http://127.0.0.1:3030/api/health').then(r=>r.text()).then(console.log)"
+            else
+              echo "== $SECS s for 11 s of speech is too slow for phones (over 6 s)."
+              echo "== Whisper is installed but NOT switched on. Run again with the small model, or use a VM with more processors."
+            fi
