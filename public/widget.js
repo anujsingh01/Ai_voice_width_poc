@@ -1319,7 +1319,7 @@
       var rec = new SR();
       b.rec = rec;
       rec.lang = recLang();
-      rec.continuous = true;
+      rec.continuous = !IOS;
       rec.interimResults = true;
       var base = b.text; // text heard by earlier recognizer sessions after the barge-in
       // Whether each piece the recognizer hears began while the assistant was
@@ -1440,6 +1440,9 @@
   var sttOn = false;
   var heardLang = ""; // the language Whisper last heard ("tamil"), sent with voice turns
   var MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  // iPhone and iPad (every iOS browser is Safari inside): its recognizer's
+  // continuous mode is unreliable, so it listens phrase by phrase there.
+  var IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   // Whisper-only listening: on phones, without a recognizer, or when chosen for
   // testing (localStorage "prestige-listen" = "whisper" or "chrome").
   var listenPref = (function () { try { return localStorage.getItem("prestige-listen") || ""; } catch (e) { return ""; } })();
@@ -1791,7 +1794,7 @@
     stopSpeaking();
     learnPause(pauseWait - 40);
     learnCheck(checkDelay - 20);
-    var turn = { text: "", done: false, rec: null, idle: null, ready: false, failures: 0 };
+    var turn = { text: "", done: false, rec: null, idle: null, ready: false, failures: 0, quickEnds: 0 };
     listening = turn;
     micBtn.classList.add("live");
     // "Listening" only once the recognizer really hears (it takes a moment,
@@ -1845,15 +1848,22 @@
       turn.rec = recognition = rec;
       rec.lang = recLang();
       rec.interimResults = true;
-      rec.continuous = true;
+      rec.continuous = !IOS;
       var before = turn.text; // words from earlier sessions of this turn
-      rec.onaudiostart = function () {
-        turn.failures = 0;
+      var startedAt = Date.now(), heardHere = false;
+      // "Listening" once the recognizer says it started (Safari on iPhone
+      // doesn't always say it hears audio), or after 1.5 s without an error.
+      function ready() {
         if (turn.ready || turn.done) return;
         turn.ready = true;
         if (!turn.text) setStatus("Listening… take your time");
-      };
+      }
+      rec.onstart = ready;
+      rec.onaudiostart = function () { turn.failures = 0; ready(); };
+      setTimeout(function () { if (!turn.failures && turn.rec === rec) ready(); }, 1500);
       rec.onresult = function (e) {
+        heardHere = true;
+        turn.quickEnds = 0;
         var now = "";
         for (var i = 0; i < e.results.length; i++) now += e.results[i][0].transcript + " ";
         // The tail of the assistant's own voice, heard just after it stopped: ignore it.
@@ -1866,10 +1876,12 @@
         turn.ender.heard(turn.text, e.results[e.results.length - 1].isFinal);
       };
       rec.onerror = function (e) {
+        turn.lastError = e.error;
         if (e.error === "not-allowed" || e.error === "service-not-allowed") {
           turn.cancel();
           setVoiceMode(false);
-          setStatus("Microphone access is blocked. Allow it in your browser to talk.");
+          // On an iPhone, "service-not-allowed" means Dictation is switched off.
+          setStatus(IOS && e.error === "service-not-allowed" ? "Speech recognition is off on this iPhone: turn on Settings › General › Keyboard › Enable Dictation, or type your question." : "Microphone access is blocked. Allow it in your browser to talk.");
           return;
         }
         // No microphone, or Chrome's speech service unreachable (it runs on
@@ -1883,7 +1895,20 @@
         }
       };
       // Restart at once, so words said while Chrome resets aren't lost.
-      rec.onend = function () { if (!turn.done) setTimeout(run, turn.failures > 1 ? 300 * (turn.failures - 1) : 0); };
+      rec.onend = function () {
+        if (turn.done) return;
+        // Stopping again and again the moment it starts: it isn't working on
+        // this phone. Say why, instead of looking like it listens.
+        if (!heardHere && Date.now() - startedAt < 700) {
+          if (++turn.quickEnds >= 5) {
+            turn.cancel();
+            setVoiceMode(false);
+            setStatus("The mic isn't starting in this browser" + (turn.lastError ? " (" + turn.lastError + ")" : "") + ". Check that the browser may use the microphone and speech recognition, or type your question.");
+            return;
+          }
+        }
+        setTimeout(run, turn.failures > 1 ? 300 * (turn.failures - 1) : turn.quickEnds > 1 ? 250 : 0);
+      };
       try { rec.start(); } catch (e) { setTimeout(run, 150); }
     }
     run();
@@ -2177,7 +2202,9 @@
     launcher.classList.toggle("open", open);
     ui.open = open; ui.resume = false; saveUi();
     nudge.classList.remove("on");
-    if (open) { track("open"); renderAll(); setTimeout(function () { input.focus(); }, 50); }
+    // Opening the chat is a tap: let the page play sound now, not in the mic
+    // tap, where on an iPhone it can stop the recognizer from starting.
+    if (open) { unlockAudio(); track("open"); renderAll(); setTimeout(function () { input.focus(); }, 50); }
     else { setVoiceMode(false); stopSpeaking(); }
   };
   // Reopen as the shopper left it on the previous page.

@@ -43,6 +43,8 @@
   if (scenario === "hindiPicked" || scenario === "hindiEcho") localStorage.setItem("prestige-lang", "hi");
   // phoneReal: a real iPhone's browser (its user agent), with no setting forcing Whisper.
   if (/^phone/.test(scenario) && scenario !== "phoneReal") localStorage.setItem("prestige-listen", "whisper");
+  // ios*: an iPhone browser on a server without Whisper (as live): Safari's own recognizer listens.
+  if (/^ios/.test(scenario)) Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
   if (scenario === "phoneReal") Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
   // Whisper and phone scenarios: a pretend recorder (the widget's audio capture) and a pretend /api/stt.
   // T.level is how loud the microphone is: a quiet room, or someone talking.
@@ -251,6 +253,29 @@
 <script>
 // Each scenario: what it does to the widget, and what must be true afterwards.
 var SCENARIOS = {
+  iosAsks: { what: "iPhone, no Whisper on the server: Safari's recognizer listens phrase by phrase, says Listening, and the question is asked and answered", run: async function () {
+    window.SpeechRecognition.prototype.onaudiostart = null;
+    var origStart = window.SpeechRecognition.prototype.start;
+    var seen = [];
+    window.SpeechRecognition.prototype.start = function () { seen.push(this.continuous); return origStart.apply(this, arguments); };
+    await T.startVoice();
+    await T.until(function () { return /^Listening/.test(T.status()); }, 4000);
+    await T.say("I need a cooker for four people");
+    var ok = await T.until(function () { return T.answers() >= 1; }, 15000);
+    return [ok && T.asked()[0] === "I need a cooker for four people" && seen.length && seen.every(function (c) { return c === false; }), "asked " + JSON.stringify(T.asked()) + ", continuous " + JSON.stringify(seen.slice(0, 3))];
+  } },
+  iosNoAudiostart: { what: "iPhone whose recognizer never reports hearing audio: still says Listening after a moment (not stuck on Starting the mic)", run: async function () {
+    T.micStartMs = 99999; // onaudiostart never comes; words still reach it after the start delay below
+    await T.startVoice();
+    var ok = await T.until(function () { return /^Listening/.test(T.status()); }, 3000);
+    return [ok, "status " + JSON.stringify(T.status())];
+  } },
+  iosQuickEnds: { what: "iPhone whose recognizer stops the moment it starts: it says why after a few tries instead of looping", run: async function () {
+    window.SpeechRecognition.prototype.start = function () { var self = this; setTimeout(function () { if (self.onerror) self.onerror({ error: "audio-capture" }); if (self.onend) self.onend(); }, 30); };
+    await T.startVoice();
+    var ok = await T.until(function () { return /isn't starting|No microphone/.test(T.status()); }, 8000);
+    return [ok && !T.root().querySelector(".mic").classList.contains("live"), "status " + JSON.stringify(T.status())];
+  } },
   pauseEcho: { what: "Store default: the mic pauses while it speaks, so even a garbled echo (\"It's aluminum 21\") never becomes a question", run: async function () {
     T.echo = true;
     T.echoScript = function (t) { return t.replace(/aluminium/g, "aluminum").replace(/21\.6/g, "21").replace(/\b4\b/g, "four"); };
