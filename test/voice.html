@@ -27,6 +27,9 @@
   window.T = { scenario: scenario, calls: [], lost: [], log: [] };
   if (!scenario) return; // the runner page: no widget here
   T.micStartMs = 400; // about how long Chrome takes before a fresh recognizer hears
+  // Talking over the reply is off on the store; the scenarios written for it
+  // turn it on, the pause* ones test the store's default (mic paused while it speaks).
+  window.prestigeTalkOver = !/^pause/.test(scenario);
   // Settings the widget reads as it loads.
   if (scenario === "serverVoiceHangs") { T.tts = "elevenlabs"; T.ttsHang = true; }
   if (scenario === "serverVoice") T.tts = "elevenlabs";
@@ -248,6 +251,47 @@
 <script>
 // Each scenario: what it does to the widget, and what must be true afterwards.
 var SCENARIOS = {
+  pauseEcho: { what: "Store default: the mic pauses while it speaks, so even a garbled echo (\"It's aluminum 21\") never becomes a question", run: async function () {
+    T.echo = true;
+    T.echoScript = function (t) { return t.replace(/aluminium/g, "aluminum").replace(/21\.6/g, "21").replace(/\b4\b/g, "four"); };
+    T.reply = function () { return "It's aluminium, 21.6 by 21.6 by 20.8 centimetres, with a 5 year warranty, at 2,790 rupees. Sound good?"; };
+    await T.startVoice();
+    await T.say("tell me more about the five litre cooker");
+    var ok = await T.backToListening(1, 25000);
+    await T.sleep(6000);
+    return [ok && T.asked().length === 1, "asked " + JSON.stringify(T.asked()) + ", status " + JSON.stringify(T.status())];
+  } },
+  pauseTapInterrupt: { what: "Store default: \"Speaking… tap the mic to interrupt\"; a tap stops the voice and listens; the next question is asked", run: async function () {
+    T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees. It works on gas and induction. It has a 5 year warranty. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.until(function () { return T.synth.spoken.length >= 1; }, 10000);
+    var shown = T.status();
+    T.root().querySelector(".mic").click();
+    await T.until(function () { return T.listening(); }, 5000);
+    await T.say("show me the steel one");
+    var ok = await T.until(function () { return T.asked().some(function (a) { return /steel/.test(a); }); }, 10000);
+    return [ok && /tap the mic/.test(shown) && T.synth.cancels >= 1, "status while speaking " + JSON.stringify(shown) + ", asked " + JSON.stringify(T.asked())];
+  } },
+  pauseQuickAnswer: { what: "Store default: a one-word answer after the reply (\"gas\") is heard once the mic is back", run: async function () {
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.backToListening(1, 20000);
+    await T.say("gas");
+    var ok = await T.until(function () { return T.asked().indexOf("gas") >= 0; }, 10000);
+    return [ok, "asked " + JSON.stringify(T.asked())];
+  } },
+  numberWordsEcho: { what: "Echo where the mic writes numbers as words (\"For four people\" for the reply's \"For 4 people\"): not taken as the customer", run: async function () {
+    T.echo = true;
+    T.echoScript = function (t) { return t.replace(/\b4\b/g, "four").replace(/\b5\b/g, "five").replace(/ litres?\b/g, " liters"); };
+    T.reply = function () { return "For 4 people, 5 litres is the right size. The Prestige Nakshatra Plus 5 L is a great pick at 2,790 rupees, 15% off. Sound good?"; };
+    await T.startVoice();
+    await T.say("suggest me the best pressure cooker for four people");
+    var ok = await T.backToListening(1, 25000);
+    await T.sleep(6000);
+    var asked = T.asked();
+    return [ok && asked.length === 1 && T.synth.cancels === 0, "asked " + JSON.stringify(asked) + ", cut off " + T.synth.cancels];
+  } },
   hindiEcho: { what: "Hindi picked, speakers on: the Hindi recognizer hears the reply's English product name in Hindi letters (प्रेस्टीज); it must not answer its own voice", run: async function () {
     T.echo = true;
     // What Chrome's Hindi recognizer made of the reply in the real test.

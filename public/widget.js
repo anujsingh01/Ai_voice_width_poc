@@ -22,6 +22,11 @@
     // Part of a browser voice's name to prefer. Chosen by ear on /voices.html:
     // Chrome's "Google हिन्दी". Browsers without it get their most natural voice.
     voice: (script && script.dataset.voice) || "Google हिन्दी",
+    // Talking over the reply to interrupt it (data-talk-over="on"). Off by
+    // default: the mic pauses while the assistant speaks, so it can never take
+    // its own voice for the customer (real speakers garble the echo: "4" heard
+    // as "four", "aluminium" as "aluminum"); the customer taps the mic to interrupt.
+    talkOver: (script && script.dataset.talkOver === "on") || window.prestigeTalkOver === true,
 
     greeting:
       (script && script.dataset.greeting) ||
@@ -1213,6 +1218,9 @@
   var STOP_WORDS = /\b(stop|wait|hold on|one (sec|second|minute)|excuse me|sorry|no no|ruko|ruk|ruko na|bas|suno|suniye|sunie|ek (minute|second)|arre|nahi nahi|hello)\b|रुको|रुकिए|बस|सुनो|सुनिए/i;
   // The same word however the recognizer or the reply writes it ("5 L" / "5 litre", "Rs" / "rupees").
   var SAME = { l: "litre", liter: "litre", liters: "litre", litres: "litre", ltr: "litre", rs: "rupees", rupee: "rupees", percent: "%", w: "watt", watts: "watt" };
+  // The reply writes "4"; the recognizer often writes "four". Same word for the echo check.
+  "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ").forEach(function (w, i) { SAME[w] = String(i); });
+  [["thirty", 30], ["forty", 40], ["fifty", 50], ["sixty", 60], ["seventy", 70], ["eighty", 80], ["ninety", 90], ["hundred", 100], ["thousand", 1000]].forEach(function (p) { SAME[p[0]] = String(p[1]); });
   var words = function (t) {
     return (t || "").toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/(\d)([a-z])/g, "$1 $2").replace(/[^\p{L}\p{N}.\s]/gu, " ").replace(/\.(\s|$)/g, " ")
       .split(/\s+/).filter(Boolean).map(function (x) { return SAME[x] || x; });
@@ -1264,7 +1272,7 @@
   // the reply's words can be compared. In Hindi, Tamil... the recognizer
   // writes "Prestige" as "प्रेस्टीज" while the reply says "Prestige", so its
   // own voice can't be told apart; the mic pauses while it speaks instead.
-  function bargeOn() { return !phoneMode() && (!chosenLang.rec || chosenLang.code === "en"); }
+  function bargeOn() { return cfg.talkOver && !phoneMode() && (!chosenLang.rec || chosenLang.code === "en"); }
   function startBarge() {
     if (!canListen || !voiceMode || barge || !bargeOn()) return;
     // open: the reply has ended and this same mic now takes the customer's
@@ -1799,6 +1807,15 @@
     }
     turn.ender = turnEnder("", function (text, ready) {
       if (turn.done) return ready && ready.drop();
+      // Began while the speakers' sound could still be coming back, and is
+      // nothing but the reply's own words: it was the echo. Listen again.
+      if (turn.firstAt && echoOf && turn.firstAt < echoOf.until + 1500 && (isEchoRun(text, echoOf.text) || isEchoTail(text, echoOf.text))) {
+        if (ready && ready.drop) ready.drop();
+        close();
+        input.value = "";
+        if (voiceMode) listen();
+        return;
+      }
       close();
       micBtn.classList.toggle("live", voiceMode);
       silentRetries = 0;
@@ -1843,6 +1860,7 @@
         // Only a run of its words counts; a short answer ("gas", "haan") always gets through.
         if (!before && echoOf && Date.now() < echoOf.until && isEchoRun(now, echoOf.text)) return;
         turn.text = (before + " " + now).replace(/\s+/g, " ").trim();
+        if (!turn.firstAt) turn.firstAt = Date.now();
         input.value = turn.text;
         clearTimeout(turn.idle);
         turn.ender.heard(turn.text, e.results[e.results.length - 1].isFinal);

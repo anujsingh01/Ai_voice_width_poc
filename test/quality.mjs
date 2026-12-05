@@ -12,12 +12,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { capacities } from "../server/search.js";
+import { capacities, inductionOk } from "../server/search.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = process.argv[2] ?? "http://localhost:3030";
 const only = process.argv[3]?.split(",");
-const questions = JSON.parse(fs.readFileSync(path.join(root, "test", "questions.json"), "utf8")).filter((q) => !only || only.includes(q.id));
+// QUESTIONS=test/hundred.json runs another question set.
+const questions = JSON.parse(fs.readFileSync(path.join(root, process.env.QUESTIONS ?? path.join("test", "questions.json")), "utf8")).filter((q) => !only || only.includes(q.id));
 const catalog = JSON.parse(fs.readFileSync(path.join(root, "data", "catalog.json"), "utf8"));
 const byUrl = new Map(catalog.map((d) => [d.url.split("#")[0], d]));
 const PHONES = new Set(["919535621112", "9535621112", "08046824000", "8046824000"]);
@@ -94,7 +95,8 @@ function check(reply, turns, voice, sell, turn, before = []) {
   if (POPULAR.test(reply)) flags.push(`popularity claim: "${reply.match(POPULAR)[0]}"`);
   // The customer's script: English letters in, English letters out.
   // (Voice replies may use Devanagari: the Hindi voice reads it best.)
-  if (!voice && !/[\u0900-\u097F]/.test(turn) && /[\u0900-\u097F]/.test(reply) && /[a-z]{3}/i.test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) flags.push("mixed scripts (Devanagari in a reply to English letters)");
+  // (Only for a turn in English letters; "।" is also the full stop in Bengali.)
+  if (!voice && !/[^\x00-\x7F₹]/.test(turn) && /[\u0900-\u0963\u0966-\u097F]/.test(reply) && /[a-z]{3}/i.test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) flags.push("mixed scripts (Devanagari in a reply to English letters)");
   const words = reply.split(/\s+/).filter(Boolean).length;
   if (voice) {
     if (/\]\(|https?:|\*\*|^\s*[-•]/m.test(reply)) flags.push("voice reply has links or formatting");
@@ -104,13 +106,18 @@ function check(reply, turns, voice, sell, turn, before = []) {
   return { flags, words };
 }
 
-async function ask(messages, mode, visitor) {
+// Scripts a reply must be written in when the customer writes in them.
+const SCRIPTS = { Devanagari: /[\u0900-\u097F]/, Bengali: /[\u0980-\u09FF]/, Gujarati: /[\u0A80-\u0AFF]/, Tamil: /[\u0B80-\u0BFF]/, Telugu: /[\u0C00-\u0C7F]/, Kannada: /[\u0C80-\u0CFF]/, Malayalam: /[\u0D00-\u0D7F]/ };
+// The assistant can't add to the cart; the customer taps the card.
+const CART_OFFER = /\b(shall|should|can|may) i (go ahead and )?add|want me to (go ahead and )?add|i('ll| will) add it|add it (to (your|the) cart )?for you|go ahead and add it to your cart\?/i;
+
+async function ask(messages, mode, visitor, focus) {
   const t0 = performance.now();
   let first = 0, text = "";
   const r = await fetch(`${base}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, mode: mode ?? "text", visitor }),
+    body: JSON.stringify({ messages, mode: mode ?? "text", visitor, focus }),
   });
   const rd = r.body.getReader(), dec = new TextDecoder();
   for (;;) {
@@ -120,7 +127,9 @@ async function ask(messages, mode, visitor) {
     text += dec.decode(x.value, { stream: true });
   }
   const shown = text.slice(text.lastIndexOf("\u001f") + 1); // what the widget shows after a search
-  return { reply: shown.split("\u001e")[0].trim(), firstSec: +((first - t0) / 1000).toFixed(1), totalSec: +((performance.now() - t0) / 1000).toFixed(1) };
+  let cards = [];
+  try { cards = JSON.parse(shown.split("\u001e")[1] ?? "[]"); } catch {}
+  return { reply: shown.split("\u001e")[0].trim(), cards, firstSec: +((first - t0) / 1000).toFixed(1), totalSec: +((performance.now() - t0) / 1000).toFixed(1) };
 }
 
 const results = [];
@@ -128,11 +137,25 @@ for (const [i, q] of questions.entries()) {
   const visitor = `qualitytest${String(i).padStart(3, "0")}`;
   const messages = [];
   const replies = [];
-  for (const turn of q.turns) {
+  let focus; // the product the widget would send: the last reply's "My pick" card, else its first
+  for (const [n, turn] of q.turns.entries()) {
     messages.push({ role: "user", content: turn });
-    const { reply, firstSec, totalSec } = await ask(messages, q.mode, visitor);
+    const { reply, cards, firstSec, totalSec } = await ask(messages, q.mode, visitor, focus);
     messages.push({ role: "assistant", content: reply || "(empty)" });
-    replies.push({ turn, reply, firstSec, totalSec, ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn, replies.map((r) => r.reply)) });
+    const r = { turn, reply, firstSec, totalSec, cards: cards.map((c) => c.url), ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn, replies.map((x) => x.reply)) };
+    const want = q.expect?.[n] ?? {};
+    // Stays on the product already being discussed.
+    if (want.same && focus && !(cards.some((c) => c.url === focus) || reply.includes(focus))) r.flags.push("switched product on a follow-up about the same one");
+    // Gas only: nothing that works on induction.
+    if (want.noInduction) {
+      const shown = [...new Set([...cards.map((c) => c.url), ...[...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0])])].map((u) => byUrl.get(u)).filter(Boolean);
+      const bad = shown.filter((d) => inductionOk(d));
+      if (bad.length) r.flags.push(`recommended an induction product after gas-only: ${bad[0].title.slice(0, 50)}`);
+    }
+    if (want.script && !SCRIPTS[want.script].test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) r.flags.push(`not answered in ${want.script} script`);
+    if (CART_OFFER.test(reply)) r.flags.push("offers to add to cart itself (it can't; the customer taps the card)");
+    replies.push(r);
+    if (cards.length) focus = (cards.find((c) => c.best) || cards[0]).url;
   }
   // Sales engine: never ask again what the shopper already said, and close
   // the sale (point to Add to cart) when they say they'll buy.
