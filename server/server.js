@@ -240,6 +240,9 @@ async function handleChat(req, res) {
   // The language Whisper heard (voice turns): a rough transcript of Tamil can
   // look like Hinglish, so the answer is told which language it is.
   const spoken = typeof body.spoken === "string" && /^[a-z ]{2,20}$/i.test(body.spoken) && !/^english$/i.test(body.spoken) ? body.spoken.toLowerCase() : "";
+  // The language the customer picked in the widget, if any: it wins.
+  const chosen = ["english", "hindi", "bengali", "tamil", "telugu", "marathi", "gujarati", "kannada", "malayalam"].includes(body.lang) ? body.lang : "";
+  const Chosen = chosen && chosen[0].toUpperCase() + chosen.slice(1);
   // The script the customer typed in: a Malayalam question with English
   // product words ("electric iron") was sometimes answered in Manglish.
   const wrote = !spoken && scriptOf(last.content);
@@ -283,7 +286,7 @@ async function handleChat(req, res) {
   // A clear, common request is planned by rules (fastlane.js), 1.5-2 s sooner;
   // anything else, or FAST_LANE=off, goes to the planner model.
   const lastReply = String(messages.slice(0, -1).filter((m) => m.role === "assistant").at(-1)?.content ?? "");
-  const fast = process.env.FAST_LANE === "off" ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  const fast = process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
   const plan = fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   // Voice turns sent at a pause: first say whether the customer has finished.
@@ -330,7 +333,7 @@ async function handleChat(req, res) {
   // shopper and what a good salesperson does at this step of the sale.
   const style = styleFor(visitor);
   const note = style === "engine" ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
-  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${spoken}|${qKey}`;
+  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${chosen || spoken}|${qKey}`;
   const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote || (spoken ? "" : "latin"));
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
@@ -359,10 +362,11 @@ async function handleChat(req, res) {
     content: [
       { type: "text", text: `<store_search_results>\n${found || "(No searches were needed for this message.)"}\n</store_search_results>` },
       ...(note ? [{ type: "text", text: note }] : []),
-      ...(wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
+      ...(Chosen ? [{ type: "text", text: Chosen === "English" ? "(The customer chose English for this chat. Reply in English.)" : `(The customer chose ${Chosen} for this chat. Reply in ${Chosen}, in its own script; keep product names in English letters. What they said may have been written down from their voice and misspelt.)` }] : []),
+      ...(!Chosen && wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
       // English letters (English or Hinglish): replies sometimes slipped into Devanagari ("Bढ़िया").
-      ...(!wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage ? [{ type: "text", text: "(The customer wrote in English letters. Reply only in English letters, Hinglish included; no Devanagari or other scripts.)" }] : []),
-      ...(spoken ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
+      ...(!Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage ? [{ type: "text", text: "(The customer wrote in English letters. Reply only in English letters, Hinglish included; no Devanagari or other scripts.)" }] : []),
+      ...(!Chosen && spoken ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
       { type: "text", text: last.content },
     ],

@@ -30,8 +30,14 @@
   // Settings the widget reads as it loads.
   if (scenario === "serverVoiceHangs") { T.tts = "elevenlabs"; T.ttsHang = true; }
   if (scenario === "serverVoice") T.tts = "elevenlabs";
+  // eleven*: ElevenLabs audio that really plays (silence as long as the speech
+  // would be), and, with T.echo, the speakers' sound reaching the mic a little
+  // late and a little garbled while it plays, as on a laptop or phone.
+  if (/^eleven/.test(scenario)) { T.tts = "elevenlabs"; T.ttsReal = true; T.ttsMs = 400; T.echoLagMs = 400; T.audioSpoken = []; T.audioStops = 0; }
   // Phone scenarios: Whisper-only listening (as on iPhone and Android), chosen through localStorage.
   localStorage.removeItem("prestige-listen");
+  localStorage.removeItem("prestige-lang");
+  if (scenario === "hindiPicked") localStorage.setItem("prestige-lang", "hi");
   // phoneReal: a real iPhone's browser (its user agent), with no setting forcing Whisper.
   if (/^phone/.test(scenario) && scenario !== "phoneReal") localStorage.setItem("prestige-listen", "whisper");
   if (scenario === "phoneReal") Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
@@ -68,7 +74,10 @@
     if (R.active && R.active !== this) { var o = R.active; R.active = null; o._running = false; if (o.onerror) o.onerror({ error: "aborted" }); setTimeout(function () { if (o.onend) o.onend(); }, 5); }
     // Real Chrome needs a moment after start() before it hears anything;
     // words said in that moment are lost.
-    this._running = true; this.results = []; R.active = this; R.starts++; this._readyAt = performance.now() + (T.micStartMs || 0);
+    this._running = true; this.results = []; R.active = this; R.starts++; this._readyAt = performance.now() + (T.micStartMs || 0); (T.recLangs = T.recLangs || []).push(this.lang);
+    // Like Chrome: it says when it really starts hearing.
+    var self = this;
+    setTimeout(function () { if (self._running && R.active === self && self.onaudiostart) self.onaudiostart({}); }, T.micStartMs || 0);
   };
   FakeRec.prototype.abort = FakeRec.prototype.stop = function () { this._end(); };
   FakeRec.prototype._end = function () {
@@ -134,6 +143,38 @@
   Object.defineProperty(window, "speechSynthesis", { value: S, configurable: true });
   window.SpeechSynthesisUtterance = function (t) { this.text = t; };
 
+  // ---- pretend ElevenLabs audio (eleven* scenarios) ----
+  // Silent WAV of the given length; the text it stands for is remembered so
+  // that playing it can echo those words into the pretend mic.
+  // id makes each clip's size unique, so the widget's copy of it can be matched to its words.
+  function silentWav(secs, id) {
+    var n = Math.round(8000 * secs) + (id || 0), buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+    var str = function (o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + n, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, "data"); v.setUint32(40, n, true);
+    for (var i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return new Blob([buf], { type: "audio/wav" });
+  }
+  var ttsText = {}, urlText = {}, ttsId = 0;
+  var makeUrl = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = function (b) { var url = makeUrl(b); if (ttsText[b.size]) urlText[url] = ttsText[b.size]; return url; };
+  var realPlay = HTMLMediaElement.prototype.play, realPause = HTMLMediaElement.prototype.pause;
+  HTMLMediaElement.prototype.play = function () {
+    var el = this, said = urlText[el.src];
+    if (said && T.ttsReal) {
+      T.audioSpoken.push(said);
+      T.note("speaker (ElevenLabs): " + said);
+      var secs = Math.min(8, 0.065 * said.length);
+      // The speakers' sound reaches the mic a little late (output delay) and a little garbled.
+      // Sound already played keeps reaching the mic for the lag, even after it ends;
+      // only audio the widget stopped before the echo began stays silent.
+      el._stopped = false;
+      if (T.echo) setTimeout(function () { if (!el._stopped) T.say(said.replace(/\blitre\b/g, "L").replace(/rupees/g, "rupee") + " tomorrow", Math.max(60, (secs * 1000) / (said.split(" ").length + 2)), "echo"); }, T.echoLagMs || 0);
+    }
+    return realPlay.apply(this, arguments);
+  };
+  HTMLMediaElement.prototype.pause = function () { if (T.ttsReal && urlText[this.src] && !this.paused) { T.audioStops++; this._stopped = true; } return realPause.apply(this, arguments); };
+
   // ---- pretend server ----
   T.reply = function () { return "For four people, a 5 litre cooker is right. The Nakshatra Plus 5 litre is 2,100 rupees, 15% off. Do you cook on gas or induction?"; };
   T.thinkMs = 500;
@@ -150,6 +191,10 @@
       return sleep(T.sttMs).then(function () { return T.sttDown ? new Response("{}", { status: 502 }) : json({ text: said, language: "auto" }); });
     }
     if (u.indexOf("/api/event") >= 0) return Promise.resolve(new Response(null, { status: 204 }));
+    if (u.indexOf("/api/tts") >= 0 && T.ttsReal) {
+      var said = JSON.parse(opts.body).text;
+      return sleep(T.ttsMs).then(function () { var blob = silentWav(Math.min(8, 0.065 * said.length), ++ttsId); ttsText[blob.size] = said; return new Response(blob, { headers: { "Content-Type": "audio/wav" } }); });
+    }
     if (u.indexOf("/api/tts") >= 0) {
       T.note("server voice asked for: " + JSON.parse(opts.body).text);
       if (T.ttsHang) return new Promise(function (_, bad) { if (opts.signal) opts.signal.addEventListener("abort", function () { bad(new DOMException("aborted", "AbortError")); }); });
@@ -157,7 +202,7 @@
     }
     if (u.indexOf("/api/chat") < 0) return realFetch(url, opts);
     var body = JSON.parse(opts.body), last = body.messages[body.messages.length - 1].content;
-    T.calls.push({ check: !!body.turnCheck, text: last });
+    T.calls.push({ check: !!body.turnCheck, text: last, lang: body.lang });
     var enc = new TextEncoder(), signal = opts.signal, stopped = false;
     var stream = new ReadableStream({
       start: async function (c) {
@@ -203,6 +248,132 @@
 <script>
 // Each scenario: what it does to the widget, and what must be true afterwards.
 var SCENARIOS = {
+  hindiPicked: { what: "Hindi picked in the header: the mic listens in Hindi (hi-IN) and the server is told to answer in Hindi", run: async function () {
+    T.reply = function () { return "पाँच लीटर के लिए Prestige Nakshatra Plus 5 L सही रहेगा, 2,790 रुपये में। आप गैस पर बनाते हैं या इंडक्शन पर?"; };
+    await T.startVoice();
+    await T.say("मुझे पाँच लीटर का प्रेशर कुकर चाहिए");
+    var ok = await T.backToListening(1);
+    var sel = T.root().querySelector(".lang").value;
+    return [ok && sel === "hi" && T.recLangs.every(function (l) { return l === "hi-IN"; }) && T.calls.every(function (c) { return c.lang === "hindi"; }) && T.synth.langs.every(function (l) { return l === "hi-IN"; }),
+      "picker " + sel + ", mic languages " + JSON.stringify(T.recLangs.slice(0, 3)) + ", sent " + JSON.stringify(T.calls.map(function (c) { return c.lang; })) + ", voice " + JSON.stringify(T.synth.langs)];
+  } },
+  firstClick: { what: "First mic click: it says \"Listening\" only once it really hears, and the first question then isn't lost", run: async function () {
+    T.micStartMs = 1200; // a slow first start (permission, Chrome warming up)
+    T.root().querySelector(".launcher").click();
+    await T.sleep(200);
+    T.root().querySelector(".mic").click();
+    await T.sleep(300);
+    var early = T.status();
+    await T.until(function () { return /^Listening/.test(T.status()); }, 5000);
+    await T.say("tell me about a 5 litre pressure cooker");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [ok && !/^Listening/.test(early) && T.asked()[0] === "tell me about a 5 litre pressure cooker" && !T.lost.length, "status at 0.3 s: " + JSON.stringify(early) + ", asked " + JSON.stringify(T.asked()) + ", words lost " + JSON.stringify(T.lost)];
+  } },
+  speechServiceDown: { what: "Chrome's speech service unreachable (network error): it says so instead of pretending to listen", run: async function () {
+    window.SpeechRecognition.prototype.start = function () { var self = this; setTimeout(function () { if (self.onerror) self.onerror({ error: "network" }); if (self.onend) self.onend(); }, 50); };
+    await T.startVoice();
+    var ok = await T.until(function () { return /speech service/.test(T.status()); }, 8000);
+    return [ok && !T.root().querySelector(".mic").classList.contains("live"), "status " + JSON.stringify(T.status())];
+  } },
+  elevenEcho: { what: "ElevenLabs through laptop speakers: the mic hears the reply late and garbled; it must not take its own voice as a question", run: async function () {
+    T.echo = true;
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.until(function () { return T.answers() >= 1 && T.audioSpoken.length >= 1 && T.listening(); }, 30000);
+    await T.sleep(9000);
+    var asked = T.asked();
+    return [ok && asked.length === 1 && T.audioStops === 0, "asked " + JSON.stringify(asked) + ", ElevenLabs cut off: " + T.audioStops + ", spoken " + T.audioSpoken.length];
+  } },
+  elevenEchoShortClose: { what: "ElevenLabs, a reply ending in a short question (\"Sound good?\"): its echo after the voice stops isn't an answer", run: async function () {
+    T.echo = true;
+    T.reply = function () { return "For four people, 5 litres is the right size. I'd go with the Prestige Nakshatra Plus 5 L at 2,790 rupees, 15% off. Sound good?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.until(function () { return T.answers() >= 1 && T.audioSpoken.length >= 3 && T.listening(); }, 30000);
+    await T.sleep(9000);
+    var asked = T.asked();
+    return [ok && asked.length === 1, "asked " + JSON.stringify(asked)];
+  } },
+  elevenEchoLateTail: { what: "ElevenLabs on slow speakers (echo 1.2 s late): the echo of the closing \"Sound good?\" starts after the voice stops; still not an answer", run: async function () {
+    T.echo = true; T.echoLagMs = 1200;
+    T.reply = function () { return "For four people, 5 litres is the right size. I'd go with the Prestige Nakshatra Plus 5 L at 2,790 rupees, 15% off. Sound good?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.until(function () { return T.answers() >= 1 && T.audioSpoken.length >= 3 && T.listening(); }, 30000);
+    await T.sleep(9000);
+    var asked = T.asked();
+    return [ok && asked.length === 1, "asked " + JSON.stringify(asked)];
+  } },
+  elevenEchoVeryLate: { what: "ElevenLabs, echo 2 s late (Bluetooth): the closing question's echo arrives well after the voice stops; still not an answer", run: async function () {
+    T.echo = true; T.echoLagMs = 2000;
+    T.reply = function () { return "For four people, 5 litres is the right size. I'd go with the Prestige Nakshatra Plus 5 L at 2,790 rupees, 15% off. Sound good?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok = await T.until(function () { return T.answers() >= 1 && T.audioSpoken.length >= 3 && T.listening(); }, 30000);
+    await T.sleep(9000);
+    var asked = T.asked();
+    return [ok && asked.length === 1, "asked " + JSON.stringify(asked) + " | " + T.log.slice(-8).join(" | ")];
+  } },
+  elevenSoundsGood: { what: "ElevenLabs with echo: the customer answering \"sounds good\" to \"Sound good?\" is heard", run: async function () {
+    T.echo = true;
+    T.reply = function (q) { return /sounds good/.test(q) ? "Great choice. Tap Add to cart on the card." : "For four people, 5 litres is the right size. I'd go with the Prestige Nakshatra Plus 5 L at 2,790 rupees, 15% off. Sound good?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.until(function () { return T.answers() >= 1 && T.audioSpoken.length >= 3 && T.listening(); }, 30000);
+    await T.sleep(1500);
+    await T.say("sounds good");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 12000);
+    return [ok && /sounds good/.test(T.asked()[1] || ""), "asked " + JSON.stringify(T.asked())];
+  } },
+  elevenFollowUp: { what: "The testers' conversation with ElevenLabs and echo: 5 litre cooker, \"gas or induction?\", \"I cook on gas, not on induction\", then a third question, all answered", run: async function () {
+    T.echo = true;
+    T.reply = function (q) { return /gas/.test(q) ? "For gas, the Prestige Popular 5 litre at 2,030 rupees is a great pick. Want the steel version?" : /steel/.test(q) ? "The steel one is the Popular Svachh 5 litre at 2,950 rupees. Sound good?" : "The Prestige Nakshatra Plus 5 litre is 2,790 rupees, 15% off. Do you cook on gas or induction?"; };
+    await T.startVoice();
+    await T.say("tell me about five litre pressure cooker");
+    await T.until(function () { return T.answers() >= 1 && T.audioSpoken.length >= 2 && T.listening(); }, 30000);
+    await T.sleep(2000);
+    await T.say("I cook on gas not on induction");
+    var two = await T.until(function () { return T.answers() >= 2 && T.listening(); }, 30000);
+    await T.sleep(2000);
+    await T.say("yes show me the steel one");
+    var three = await T.until(function () { return T.answers() >= 3 && T.listening(); }, 30000);
+    return [two && three && T.asked().length === 3, "asked " + JSON.stringify(T.asked()) + ", answers " + T.answers() + ", listening " + T.listening()];
+  } },
+  elevenMicOffOn: { what: "ElevenLabs: turning the mic off mid-reply and on again; the next question is heard and answered", run: async function () {
+    T.echo = true;
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.until(function () { return T.audioSpoken.length >= 1; }, 15000);
+    T.root().querySelector(".mic").click(); // off
+    await T.sleep(800);
+    var offShown = /Mic off/.test(T.status()) && !T.root().querySelector(".mic").classList.contains("live");
+    T.root().querySelector(".mic").click(); // on again
+    await T.sleep(1200);
+    await T.say("show me a kadai for gas");
+    var ok = await T.until(function () { return T.asked().some(function (a) { return /kadai/.test(a); }) && T.answers() >= 2; }, 25000);
+    return [ok && offShown, "asked " + JSON.stringify(T.asked()) + ", answers " + T.answers() + ", showed mic off: " + offShown];
+  } },
+  elevenEchoThenAnswer: { what: "ElevenLabs with echo: the customer's real answer after the reply still gets through", run: async function () {
+    T.echo = true;
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.until(function () { return T.answers() >= 1 && T.audioSpoken.length >= 1 && T.listening(); }, 30000);
+    await T.sleep(2500);
+    await T.say("on gas please");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 12000);
+    return [ok && /gas/.test(T.asked()[1] || "") && T.asked().length === 2, "asked " + JSON.stringify(T.asked())];
+  } },
+  elevenInterrupt: { what: "ElevenLabs with echo: \"wait, show me the steel one\" mid-reply stops the voice and is asked", run: async function () {
+    T.echo = true;
+    T.reply = function (q) { return /steel/.test(q) ? "Sure, the steel one is the Popular 5 litre at 2,950 rupees. Shall I tell you more?" : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees. It works on gas and induction. It has a 5 year warranty. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    await T.until(function () { return T.audioSpoken.length >= 1; }, 15000);
+    await T.sleep(900);
+    await T.say("wait show me the steel one");
+    var ok = await T.until(function () { return T.asked().some(function (a) { return /steel one/.test(a); }); }, 12000);
+    return [ok && T.audioStops >= 1, "asked " + JSON.stringify(T.asked()) + ", ElevenLabs stopped: " + T.audioStops];
+  } },
   slowAck: { what: "A slow answer: \"one second\" is said first (with echo), the reply doesn't repeat \"Sure\", the mic listens again", run: async function () {
     T.echo = true;
     T.thinkMs = 2500;

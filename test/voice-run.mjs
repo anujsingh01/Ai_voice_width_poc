@@ -10,11 +10,13 @@ import os from "node:os";
 import path from "node:path";
 
 const [only = "", base = "http://localhost:3030"] = process.argv.slice(2);
+// The test page comes from the chat server: say so at once if it isn't running.
+try { await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(3000) }); } catch { console.error(`The chat server isn't answering at ${base}; start it with npm start.`); process.exit(1); }
 const bin = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "voice-test-"));
 // Port 0: Chrome picks a free port and writes it into its own profile, so this
 // never attaches to another app that uses a fixed debugging port.
-const chrome = spawn(bin, ["--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "about:blank"], { stdio: "ignore" });
+const chrome = spawn(bin, ["--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--autoplay-policy=no-user-gesture-required", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const done = (code) => {
   chrome.once("exit", () => { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); process.exit(code); });

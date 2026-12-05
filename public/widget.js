@@ -27,6 +27,25 @@
       (script && script.dataset.greeting) ||
       "Hi! I'm here to help you find the right Prestige product. Ask me anything, or tap the mic to talk.",
   };
+  // The language the customer talks in. Chrome's recognizer hears one
+  // language at a time (Indian English by default), so a Hindi or Tamil
+  // speaker picks theirs here; it also sets the reply's language. "Auto":
+  // Whisper, where the server has it, works out the language by itself.
+  var LANGS = [
+    { code: "auto", label: "Auto language", rec: "", name: "" },
+    { code: "en", label: "English", rec: "en-IN", name: "english" },
+    { code: "hi", label: "हिन्दी", rec: "hi-IN", name: "hindi" },
+    { code: "bn", label: "বাংলা", rec: "bn-IN", name: "bengali" },
+    { code: "ta", label: "தமிழ்", rec: "ta-IN", name: "tamil" },
+    { code: "te", label: "తెలుగు", rec: "te-IN", name: "telugu" },
+    { code: "mr", label: "मराठी", rec: "mr-IN", name: "marathi" },
+    { code: "gu", label: "ગુજરાતી", rec: "gu-IN", name: "gujarati" },
+    { code: "kn", label: "ಕನ್ನಡ", rec: "kn-IN", name: "kannada" },
+    { code: "ml", label: "മലയാളം", rec: "ml-IN", name: "malayalam" },
+  ];
+  var LANG_KEY = "prestige-lang";
+  var chosenLang = (function () { var c = "auto"; try { c = localStorage.getItem(LANG_KEY) || "auto"; } catch (e) {} return LANGS.filter(function (l) { return l.code === c; })[0] || LANGS[0]; })();
+  var recLang = function () { return chosenLang.rec || cfg.lang; };
   var STORE_KEY = "prestige-chat-history";
   // Cart and checkout work only when the widget runs on the store itself; on
   // any other page (like the local demo) the product view links to the store.
@@ -95,6 +114,7 @@
     "@keyframes pop{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}" +
     ".head{background:var(--c);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}" +
     ".avatar{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-weight:700}" +
+    ".who .lang{font:inherit;font-size:12px;color:#fff;background:transparent;border:0;padding:0 2px;cursor:pointer;max-width:120px}.who .lang option{color:#1d1d1f}" +
     ".who{flex:1;min-width:0;line-height:1.2}.who b,.who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who b{font-size:15px}.who span{font-size:12px;opacity:.85}" +
     ".icon{background:none;border:0;color:#fff;cursor:pointer;padding:5px;border-radius:8px;display:flex;flex-shrink:0}" +
     ".icon:hover{background:rgba(255,255,255,.15)}.icon svg{width:20px;height:20px}" +
@@ -181,7 +201,7 @@
     '<button class="x" aria-label="Dismiss">' + icon("close") + "</button></div>" +
     '<button class="launcher" aria-label="Open chat">' + cooker() + "</button>" +
     '<div class="panel" role="dialog" aria-label="' + esc(cfg.title) + '">' +
-    '<div class="head"><div class="avatar">' + cooker() + '</div><div class="who"><b>' + esc(cfg.title) + "</b><span>Online · voice or text</span></div>" +
+    '<div class="head"><div class="avatar">' + cooker() + '</div><div class="who"><b>' + esc(cfg.title) + '</b><span>Online · <select class="lang" aria-label="Language">' + LANGS.map(function (l) { return '<option value="' + l.code + '">' + l.label + "</option>"; }).join("") + "</select></span></div>" +
     (canSpeak ? '<button class="icon speaker off" title="Read replies aloud" aria-label="Read replies aloud">' + icon("speaker") + "</button>" : "") +
     (onStore ? '<button class="icon cartbtn" title="Your cart" aria-label="Your cart">' + icon("cart") + '<span class="count" style="display:none">0</span></button>' : "") +
     '<button class="icon expand" title="Bigger window" aria-label="Bigger window">' + icon("expand") + "</button>" +
@@ -208,6 +228,16 @@
   var form = $(".bar"), input = $(".bar input"), sendBtn = $(".send"), micBtn = $(".mic");
   var speakerBtn = $(".speaker"), statusEl = $(".status");
   var pv = $(".pv"), pvBody = $(".pvbody"), pvFoot = $(".pvfoot"), expandBtn = $(".expand"), nudge = $(".nudge");
+  var langSel = $(".lang");
+  if (langSel) {
+    langSel.value = chosenLang.code;
+    langSel.onchange = function () {
+      chosenLang = LANGS.filter(function (l) { return l.code === langSel.value; })[0] || LANGS[0];
+      try { localStorage.setItem(LANG_KEY, chosenLang.code); } catch (e) {}
+      // Listening now: start again in the new language.
+      if (voiceMode && listening && !current) { listening.cancel(); listen(); }
+    };
+  }
   var cartBtn = $(".cartbtn"), stageMsg = $(".stage .ms");
 
 
@@ -1123,7 +1153,7 @@
   };
   var ackedLast = false, ackTurn = 0;
   function ackFor(text) {
-    var lang = scriptLang(text);
+    var lang = chosenLang.code !== "auto" && chosenLang.code !== "en" ? chosenLang.code : scriptLang(text);
     if (!lang && /^(hindi|marathi|bengali|tamil|telugu|gujarati|kannada|malayalam)$/i.test(heardLang)) lang = { hindi: "hinglish", marathi: "mr", bengali: "bn", tamil: "ta", telugu: "te", gujarati: "gu", kannada: "kn", malayalam: "ml" }[heardLang.toLowerCase()];
     if (!lang) lang = (text.match(/\b(hai|hain|chahiye|kya|mujhe|kitna|kitne|kaun|kaunsa|nahi|wala|wali|mein|batao|dikhao|karo|accha|achha)\b/gi) || []).length >= 2 ? "hinglish" : "en";
     var list = ACKS[lang] || ACKS.en;
@@ -1188,6 +1218,18 @@
     for (var i = 0; i < w.length; i++) { if (!said[w[i]]) fresh++; if (i && !pairs[w[i - 1] + " " + w[i]]) newPairs++; }
     return fresh / w.length <= 0.25 && newPairs / (w.length - 1) <= 0.25;
   }
+  // The reply's own last words heard back ("Sound good?" after "...Sound
+  // good?"), with at most one misheard word on the end: echo, even when it's
+  // too short for isEchoRun. "Sounds good" or "yes, sound good" is the customer.
+  function isEchoTail(heard, replyText) {
+    var w = words(heard), sw = words(speakable(replyText || ""));
+    var said = {};
+    sw.forEach(function (x) { said[x] = 1; });
+    if (w.length > 2 && !said[w[w.length - 1]]) w = w.slice(0, -1);
+    if (w.length < 2 || w.length > sw.length) return false;
+    var tail = sw.slice(-w.length);
+    return w.every(function (x, i) { return x === tail[i]; });
+  }
   function startBarge() {
     if (!canListen || !voiceMode || barge || phoneMode()) return;
     // open: the reply has ended and this same mic now takes the customer's
@@ -1211,6 +1253,15 @@
     function commit(said, ready) {
       if (barge !== b) return;
       stopBarge();
+      // A "turn" that began while the speakers' sound could still be coming
+      // back, and is nothing but the reply's own words: it was the echo. Drop
+      // it and keep listening, so the assistant never answers itself.
+      if (b.echoSuspect && echoOf && (isEchoRun(said, echoOf.text) || isEchoTail(said, echoOf.text))) {
+        if (ready && ready.drop) ready.drop();
+        input.value = "";
+        if (voiceMode) listen();
+        return;
+      }
       (function go(tries) {
         // The interrupted reply needs a moment to wind down before the next question.
         if (busy && tries < 30) return setTimeout(function () { go(tries + 1); }, 100);
@@ -1224,22 +1275,30 @@
       if (barge !== b) return;
       var rec = new SR();
       b.rec = rec;
-      rec.lang = cfg.lang;
+      rec.lang = recLang();
       rec.continuous = true;
       rec.interimResults = true;
       var base = b.text; // text heard by earlier recognizer sessions after the barge-in
+      // Whether each piece the recognizer hears began while the assistant was
+      // still talking. The speakers' sound reaches the mic late, so the end of
+      // a reply ("...Sound good?") is often still being heard after the voice
+      // stops; such a piece is judged as echo, not as the customer's answer.
+      var begunWhileTalking = [];
       rec.onresult = function (e) {
         if (!b.triggered) {
           // Judge the newest piece only; older pieces were the assistant's echo.
-          var latest = e.results[e.results.length - 1][0].transcript;
-          if (b.open) {
+          var idx = e.results.length - 1, latest = e.results[idx][0].transcript;
+          if (begunWhileTalking[idx] === undefined) begunWhileTalking[idx] = !b.open;
+          if (b.open && !begunWhileTalking[idx]) {
             // Their turn: everything is them, except a run of the reply's own
             // words heard just after the voice stopped.
             if (echoOf && Date.now() < echoOf.until && isEchoRun(latest, echoOf.text)) return;
-          } else if (!isCustomer(latest, current ? current.text() : "")) return;
+          } else if (!isCustomer(latest, current ? current.text() : echoOf ? echoOf.text : "")) return;
           b.triggered = true;
           clearTimeout(b.idle);
           b.from = e.results.length - 1;
+          // Began while the reply was playing, or just after it, when its echo can still arrive.
+          b.echoSuspect = begunWhileTalking[idx] || (b.open && !!echoOf && Date.now() < echoOf.until);
           // Talking again before the reply is spoken, or right after their turn
           // was sent, means they hadn't finished: it was cut off, not interrupted.
           var cutOff = !b.open && !!(lastTurn && current && current.canTakeBack());
@@ -1567,7 +1626,7 @@
     p.ready = fetch(cfg.server + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, turnCheck: true }),
+      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, lang: chosenLang.name || undefined, turnCheck: true }),
       signal: p.aborter ? p.aborter.signal : undefined,
     }).then(async function (res) {
       if (!res.ok || !res.body) return "error";
@@ -1677,17 +1736,24 @@
   // until turnEnder says they've finished. Chrome stops its recognizer on its
   // own now and then; it's restarted at once and the words kept.
   var listening = null; // { finish(), cancel() } while the mic is taking the customer's turn
-  function listen() {
+  function listen(tries) {
     if (phoneMode()) return listenPhone();
-    if (!canListen || busy) return;
+    if (!canListen || !voiceMode) return;
+    // An answer is still arriving: wait for it rather than leave a lit mic that isn't listening.
+    if (busy) {
+      if ((tries || 0) < 60) { setStatus("One moment…"); setTimeout(function () { listen((tries || 0) + 1); }, 150); }
+      return;
+    }
     stopBarge();
     stopSpeaking();
     learnPause(pauseWait - 40);
     learnCheck(checkDelay - 20);
-    var turn = { text: "", done: false, rec: null, idle: null };
+    var turn = { text: "", done: false, rec: null, idle: null, ready: false, failures: 0 };
     listening = turn;
     micBtn.classList.add("live");
-    setStatus("Listening… take your time");
+    // "Listening" only once the recognizer really hears (it takes a moment,
+    // longer the first time), so the customer's first words aren't lost.
+    setStatus("Starting the mic…");
     setMood("listen");
     function close() {
       turn.done = true;
@@ -1725,10 +1791,16 @@
       if (turn.done) return;
       var rec = new SR();
       turn.rec = recognition = rec;
-      rec.lang = cfg.lang;
+      rec.lang = recLang();
       rec.interimResults = true;
       rec.continuous = true;
       var before = turn.text; // words from earlier sessions of this turn
+      rec.onaudiostart = function () {
+        turn.failures = 0;
+        if (turn.ready || turn.done) return;
+        turn.ready = true;
+        if (!turn.text) setStatus("Listening… take your time");
+      };
       rec.onresult = function (e) {
         var now = "";
         for (var i = 0; i < e.results.length; i++) now += e.results[i][0].transcript + " ";
@@ -1745,10 +1817,20 @@
           turn.cancel();
           setVoiceMode(false);
           setStatus("Microphone access is blocked. Allow it in your browser to talk.");
+          return;
+        }
+        // No microphone, or Chrome's speech service unreachable (it runs on
+        // Google's servers; some office networks block it): say so instead of
+        // looking like it listens.
+        if (e.error === "audio-capture" || e.error === "network") {
+          if (++turn.failures < 3) return;
+          turn.cancel();
+          setVoiceMode(false);
+          setStatus(e.error === "network" ? "Voice can't reach the speech service from this network. Please type your question." : "No microphone found. Plug one in, or type your question.");
         }
       };
       // Restart at once, so words said while Chrome resets aren't lost.
-      rec.onend = function () { if (!turn.done) run(); };
+      rec.onend = function () { if (!turn.done) setTimeout(run, turn.failures > 1 ? 300 * (turn.failures - 1) : 0); };
       try { rec.start(); } catch (e) { setTimeout(run, 150); }
     }
     run();
@@ -1935,7 +2017,7 @@
         var res = await fetch(cfg.server + "/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined }),
+          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined }),
           signal: aborter ? aborter.signal : undefined,
         });
         if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; }
@@ -2095,7 +2177,18 @@
     speakerBtn.classList.toggle("off", !speakReplies);
     if (!speakReplies) stopSpeaking();
   };
+  // The mic is an on/off switch. On a computer the customer interrupts by
+  // just talking, so a tap during a reply turns voice off; on a phone (no
+  // talking over it) that tap means "let me talk".
+  function micOff() {
+    if (current) { current.stop(); current = null; }
+    stopSpeaking();
+    setVoiceMode(false);
+    setMood("");
+    setStatus("Mic off. Tap the mic to talk again.");
+  }
   if (micBtn) micBtn.onclick = function () {
+    if (current && voiceMode && !phoneMode()) return micOff();
     // Tapping the mic while the assistant is answering means "let me talk".
     if (current) {
       unlockAudio();
@@ -2112,8 +2205,8 @@
       return;
     }
     // Tapping while it listens: "I'm done, answer me" (or put the mic away if nothing was said).
-    if (listening) { listening.finish(); return; }
-    if (voiceMode) { setVoiceMode(false); stopSpeaking(); return; }
+    if (listening) { listening.finish(); if (!voiceMode) setStatus("Mic off. Tap the mic to talk again."); return; }
+    if (voiceMode) return micOff();
     if (!canListen && !phoneMode()) { setStatus("Talking isn't available in this browser yet. Please type your question."); return; }
     unlockAudio();
     setVoiceMode(true);
