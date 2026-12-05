@@ -32,7 +32,7 @@
   // speaker picks theirs here; it also sets the reply's language. "Auto":
   // Whisper, where the server has it, works out the language by itself.
   var LANGS = [
-    { code: "auto", label: "Auto language", rec: "", name: "" },
+    { code: "auto", label: "Language: Auto", rec: "", name: "" },
     { code: "en", label: "English", rec: "en-IN", name: "english" },
     { code: "hi", label: "हिन्दी", rec: "hi-IN", name: "hindi" },
     { code: "bn", label: "বাংলা", rec: "bn-IN", name: "bengali" },
@@ -114,7 +114,8 @@
     "@keyframes pop{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}" +
     ".head{background:var(--c);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}" +
     ".avatar{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-weight:700}" +
-    ".who .lang{font:inherit;font-size:12px;color:#fff;background:transparent;border:0;padding:0 2px;cursor:pointer;max-width:120px}.who .lang option{color:#1d1d1f}" +
+    // The language picker sits under the title; it must stay readable on a narrow phone header.
+    ".who .lang{font:inherit;font-size:12px;color:#fff;background:rgba(255,255,255,.18);border:0;border-radius:6px;padding:1px 4px;margin-top:2px;cursor:pointer;max-width:100%}.who .lang option{color:#1d1d1f}" +
     ".who{flex:1;min-width:0;line-height:1.2}.who b,.who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who b{font-size:15px}.who span{font-size:12px;opacity:.85}" +
     ".icon{background:none;border:0;color:#fff;cursor:pointer;padding:5px;border-radius:8px;display:flex;flex-shrink:0}" +
     ".icon:hover{background:rgba(255,255,255,.15)}.icon svg{width:20px;height:20px}" +
@@ -201,7 +202,7 @@
     '<button class="x" aria-label="Dismiss">' + icon("close") + "</button></div>" +
     '<button class="launcher" aria-label="Open chat">' + cooker() + "</button>" +
     '<div class="panel" role="dialog" aria-label="' + esc(cfg.title) + '">' +
-    '<div class="head"><div class="avatar">' + cooker() + '</div><div class="who"><b>' + esc(cfg.title) + '</b><span>Online · <select class="lang" aria-label="Language">' + LANGS.map(function (l) { return '<option value="' + l.code + '">' + l.label + "</option>"; }).join("") + "</select></span></div>" +
+    '<div class="head"><div class="avatar">' + cooker() + '</div><div class="who"><b>' + esc(cfg.title) + '</b><span><select class="lang" aria-label="Language" title="The language you speak">' + LANGS.map(function (l) { return '<option value="' + l.code + '">' + l.label + "</option>"; }).join("") + "</select></span></div>" +
     (canSpeak ? '<button class="icon speaker off" title="Read replies aloud" aria-label="Read replies aloud">' + icon("speaker") + "</button>" : "") +
     (onStore ? '<button class="icon cartbtn" title="Your cart" aria-label="Your cart">' + icon("cart") + '<span class="count" style="display:none">0</span></button>' : "") +
     '<button class="icon expand" title="Bigger window" aria-label="Bigger window">' + icon("expand") + "</button>" +
@@ -1230,8 +1231,13 @@
     var tail = sw.slice(-w.length);
     return w.every(function (x, i) { return x === tail[i]; });
   }
+  // Talking over the reply works only in English: there the mic's words and
+  // the reply's words can be compared. In Hindi, Tamil... the recognizer
+  // writes "Prestige" as "प्रेस्टीज" while the reply says "Prestige", so its
+  // own voice can't be told apart; the mic pauses while it speaks instead.
+  function bargeOn() { return !phoneMode() && (!chosenLang.rec || chosenLang.code === "en"); }
   function startBarge() {
-    if (!canListen || !voiceMode || barge || phoneMode()) return;
+    if (!canListen || !voiceMode || barge || !bargeOn()) return;
     // open: the reply has ended and this same mic now takes the customer's
     // turn (handOver), so there's no restart gap in which a quick "haan" is lost.
     var b = { triggered: false, open: false, from: 0, text: "", rec: null, ender: null, idle: null };
@@ -1990,7 +1996,8 @@
         setStatus("");
         setMood("");
         // The mic that listened for interruptions carries straight on as their turn.
-        if (voiceMode) { if (barge && !barge.triggered) barge.handOver(); else listen(); }
+        // Without talking-over, listen again once the speakers' sound has died away.
+        if (voiceMode) { if (barge && !barge.triggered) barge.handOver(); else if (bargeOn()) listen(); else setTimeout(function () { if (voiceMode && !current && !listening) listen(); }, 900); }
       }
     }
 
@@ -2024,7 +2031,7 @@
         else { reader = res.body.getReader(); dec = new TextDecoder(); }
       }
       if (reader) {
-        if (mode === "voice") setStatus("Speaking… just talk to interrupt");
+        if (mode === "voice") setStatus(bargeOn() ? "Speaking… just talk to interrupt" : "Speaking… tap the mic to interrupt");
         if (ready && ready.leftover) take(ready.leftover);
         while (!stopped) {
           var r = await reader.read();
@@ -2188,7 +2195,7 @@
     setStatus("Mic off. Tap the mic to talk again.");
   }
   if (micBtn) micBtn.onclick = function () {
-    if (current && voiceMode && !phoneMode()) return micOff();
+    if (current && voiceMode && bargeOn()) return micOff();
     // Tapping the mic while the assistant is answering means "let me talk".
     if (current) {
       unlockAudio();
