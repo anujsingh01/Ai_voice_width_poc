@@ -1041,11 +1041,13 @@
   // human-sounding voice of its own (Chrome and Edge do, so they stay free).
   // Each sentence's audio is fetched as soon as it's ready and played in
   // order; if a fetch fails, that sentence falls back to the browser voice.
-  var serverTts = false;
+  var serverTts = false, ttsStream = false;
+  // Safari wants audio of known length for its player; it keeps whole-sentence audio.
+  var SAFARI = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent) || /iPhone|iPad|iPod/i.test(navigator.userAgent);
   fetch(cfg.server + "/api/health")
     .then(function (r) { return r.json(); })
     // Phones start recording on the mic tap (listenPhone), as iPhones require.
-    .then(function (h) { serverTts = h.tts || false; sttOn = h.stt === "whisper"; if (sttOn && voiceMode && !MOBILE) startRecorder(); })
+    .then(function (h) { serverTts = h.tts || false; ttsStream = !!h.ttsStream; sttOn = h.stt === "whisper"; if (sttOn && voiceMode && !MOBILE) startRecorder(); })
     .catch(function () {});
   function goodBrowserVoice() {
     pickVoice();
@@ -1118,7 +1120,27 @@
   }
 
   // The voice service gets 8 s to answer; after that the browser voice reads the sentence.
+  // Streamed (where the server and browser can): the player gets an address
+  // that plays the sentence while it is still arriving, about a second sooner.
   function fetchAudio(text) {
+    if (ttsStream && !SAFARI) {
+      var sac = window.AbortController ? new AbortController() : null;
+      var st = sac && setTimeout(function () { sac.abort(); }, 8000);
+      return fetch(cfg.server + "/api/tts/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text }),
+        signal: sac ? sac.signal : undefined,
+      }).then(function (r) {
+        clearTimeout(st);
+        if (!r.ok) throw new Error("tts " + r.status);
+        return r.json();
+      }).then(function (j) { return cfg.server + "/api/tts/play/" + j.id; },
+        function (e) { clearTimeout(st); throw e; });
+    }
+    return fetchWhole(text);
+  }
+  function fetchWhole(text) {
     var ac = window.AbortController ? new AbortController() : null;
     var timer = ac && setTimeout(function () { ac.abort(); }, 8000);
     return fetch(cfg.server + "/api/tts", {
@@ -1153,8 +1175,12 @@
     };
     item.audio.then(function (url) {
       if (gen !== generation) return;
-      player.onended = function () { URL.revokeObjectURL(url); finish(); };
-      player.onerror = function () { URL.revokeObjectURL(url); fallBack(); };
+      var streamed = !/^blob:/.test(url), began = false;
+      player.onended = function () { if (!streamed) URL.revokeObjectURL(url); finish(); };
+      player.onerror = function () { if (!streamed) URL.revokeObjectURL(url); fallBack(); };
+      player.onplaying = function () { began = true; };
+      // A stream that never starts playing: the browser voice reads it instead.
+      if (streamed) setTimeout(function () { if (!began && !finished && gen === generation) { player.pause(); fallBack(); } }, 8000);
       player.src = url;
       return player.play();
     }).catch(fallBack);
@@ -1186,13 +1212,30 @@
     mr: ["बरं, एक मिनिट."], bn: ["আচ্ছা, এক মিনিট।"], ta: ["சரி, ஒரு நிமிஷம்."], te: ["సరే, ఒక్క నిమిషం."],
     gu: ["સારું, એક મિનિટ."], kn: ["ಸರಿ, ಒಂದು ನಿಮಿಷ."], ml: ["ശരി, ഒരു മിനിറ്റ്."],
   };
+  // Still working a few seconds later: a line that says so, so it never goes quiet.
+  var HOLDS = {
+    en: ["Still checking the options for you.", "Almost there, just comparing a couple."],
+    hinglish: ["Bas thoda sa, options check kar rahe hain.", "Bas aa gaya, do options compare kar rahe hain."],
+    hi: ["बस थोड़ा सा, विकल्प देख रहे हैं।", "बस आ गया, दो विकल्प मिला रहे हैं।"],
+    mr: ["थोडंसं थांबा, पर्याय पाहत आहोत."], bn: ["একটু দাঁড়ান, বিকল্পগুলো দেখছি।"], ta: ["கொஞ்சம் பொறுங்க, ஆப்ஷன்கள் பார்க்கிறேன்."],
+    te: ["కొంచెం ఆగండి, ఆప్షన్లు చూస్తున్నాను."], gu: ["થોડી વાર, વિકલ્પો જોઈ રહ્યા છીએ."], kn: ["ಸ್ವಲ್ಪ ತಡೆಯಿರಿ, ಆಯ್ಕೆಗಳನ್ನು ನೋಡುತ್ತಿದ್ದೇನೆ."], ml: ["ഒരു നിമിഷം കൂടി, ഓപ്ഷനുകൾ നോക്കുകയാണ്."],
+  };
   var ackedLast = false, ackTurn = 0;
-  function ackFor(text) {
+  // The customer's language for these short lines: the one they picked, the
+  // script they used, what Whisper heard, or Hinglish words in English letters.
+  function lineLang(text) {
     var lang = chosenLang.code !== "auto" && chosenLang.code !== "en" ? chosenLang.code : scriptLang(text);
     if (!lang && /^(hindi|marathi|bengali|tamil|telugu|gujarati|kannada|malayalam)$/i.test(heardLang)) lang = { hindi: "hinglish", marathi: "mr", bengali: "bn", tamil: "ta", telugu: "te", gujarati: "gu", kannada: "kn", malayalam: "ml" }[heardLang.toLowerCase()];
     if (!lang) lang = (text.match(/\b(hai|hain|chahiye|kya|mujhe|kitna|kitne|kaun|kaunsa|nahi|wala|wali|mein|batao|dikhao|karo|accha|achha)\b/gi) || []).length >= 2 ? "hinglish" : "en";
-    var list = ACKS[lang] || ACKS.en;
+    return lang;
+  }
+  function ackFor(text) {
+    var list = ACKS[lineLang(text)] || ACKS.en;
     return list[ackTurn++ % list.length];
+  }
+  function holdFor(text, n) {
+    var list = HOLDS[lineLang(text)] || HOLDS.en;
+    return list[n % list.length];
   }
   // The answer's own opening "Sure," after "Sure, one second." sounds like an echo.
   function dropOpener(t) {
@@ -2020,6 +2063,7 @@
       stop: function (cutOff) {
         stopped = true;
         clearTimeout(ackTimer);
+        stopHolds();
         joined = !!cutOff;
         if (aborter) aborter.abort();
         // Already fully received and only being read out: note the interruption.
@@ -2039,6 +2083,16 @@
       spokenBefore += " " + a;
       speak(a, afterSpeech);
     }, 700);
+    // Still nothing about 2.5 s after that: a holding line, at most twice.
+    var holdTimers = mode === "voice" && shouldSpeak ? [3200, 5700].map(function (ms, n) {
+      return setTimeout(function () {
+        if (full || stopped || current !== me) return;
+        var h = holdFor(text, n);
+        spokenBefore += " " + h;
+        speak(h, afterSpeech);
+      }, ms);
+    }) : [];
+    function stopHolds() { (holdTimers || []).forEach(clearTimeout); }
 
     // Speak finished sentences while the rest is still streaming in.
     function speakReady(final) {
@@ -2081,7 +2135,7 @@
       var clear = raw.lastIndexOf("\u001f");
       if (clear >= 0) { spokenBefore += " " + full.slice(0, spokenUpTo); raw = raw.slice(clear + 1); spokenUpTo = 0; }
       full = raw.split("\u001e")[0];
-      if (full) clearTimeout(ackTimer);
+      if (full) { clearTimeout(ackTimer); stopHolds(); }
       el.innerHTML = md(full);
       if (full && mood !== "talk" && mood !== "sync") setMood("talk");
       msgsEl.scrollTop = msgsEl.scrollHeight;

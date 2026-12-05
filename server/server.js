@@ -10,7 +10,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Readable } from "node:stream";
+import { Readable, Writable } from "node:stream";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import crypto from "node:crypto";
@@ -1072,6 +1072,56 @@ async function elevenLabsTts(text, req, res) {
   audio.pipe(res);
 }
 
+// Streamed voice: the widget asks for a sentence (POST /api/tts/start), gets
+// an id at once, and points its audio player at GET /api/tts/play/<id>, which
+// plays the audio while ElevenLabs is still sending it. Waiting for the whole
+// sentence's audio first cost about a second before the voice started.
+// Later sentences are started ahead, so their audio is ready by their turn.
+const ttsJobs = new Map();
+async function handleTtsStart(req, res) {
+  if (!tts()) return res.writeHead(404).end();
+  if (rateLimited(clientIp(req), "tts", 90)) return res.writeHead(429).end();
+  let text;
+  try {
+    text = String((await readJson(req)).text ?? "").trim().slice(0, 800);
+  } catch {
+    return res.writeHead(400).end();
+  }
+  if (!text) return res.writeHead(400).end();
+  const id = crypto.randomBytes(12).toString("base64url");
+  const job = { status: 0, type: "audio/mpeg", chunks: [], done: false, wake: new Set() };
+  const notify = () => job.wake.forEach((f) => f());
+  ttsJobs.set(id, job);
+  setTimeout(() => ttsJobs.delete(id), 120000).unref();
+  // The voice functions write to a response; this one collects for the player.
+  const sink = new Writable({
+    write(chunk, _enc, done) { job.chunks.push(chunk); notify(); done(); },
+    final(done) { job.done = true; notify(); done(); },
+  });
+  sink.writeHead = (status, headers) => { job.status = status; job.type = headers?.["Content-Type"] ?? job.type; notify(); return sink; };
+  sink.on("close", () => { if (!job.done) { job.done = true; job.status ||= 502; notify(); } });
+  Promise.resolve(tts() === "google" ? googleTts(text, sink) : elevenLabsTts(text, req, sink)).catch(() => sink.destroy());
+  res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ id }));
+}
+function handleTtsPlay(req, res, id) {
+  const job = ttsJobs.get(id);
+  if (!job) return res.writeHead(404).end();
+  let sent = 0, started = false;
+  const pump = () => {
+    if (!started) {
+      if (!job.status && !job.done) return; // not answered yet
+      if (job.status !== 200) { job.wake.delete(pump); return res.writeHead(502).end(); }
+      started = true;
+      res.writeHead(200, { "Content-Type": job.type, "Cache-Control": "no-store" });
+    }
+    while (sent < job.chunks.length) res.write(job.chunks[sent++]);
+    if (job.done) { job.wake.delete(pump); res.end(); }
+  };
+  job.wake.add(pump);
+  res.on("close", () => job.wake.delete(pump));
+  pump();
+}
+
 // The widget reports "view" (once a visitor a day) and "open", for the pilot report.
 async function handleEvent(req, res) {
   if (rateLimited(clientIp(req), "event", 30)) return res.writeHead(429).end();
@@ -1224,6 +1274,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return res.writeHead(204).end();
   if (req.method === "POST" && url.pathname === "/api/chat") return handleChat(req, res);
   if (req.method === "POST" && url.pathname === "/api/tts") return handleTts(req, res);
+  if (req.method === "POST" && url.pathname === "/api/tts/start") return handleTtsStart(req, res);
+  if (req.method === "GET" && url.pathname.startsWith("/api/tts/play/")) return handleTtsPlay(req, res, url.pathname.slice("/api/tts/play/".length));
   if (req.method === "POST" && url.pathname === "/api/stt") return handleStt(req, res);
   if (req.method === "POST" && url.pathname === "/api/event") return handleEvent(req, res);
   if (req.method === "POST" && url.pathname === "/api/verify/send") return handleVerify(req, res, "send");
@@ -1240,7 +1292,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/api/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, stt: stt?.ready ? "whisper" : false }));
+    return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, ttsStream: !!tts(), stt: stt?.ready ? "whisper" : false }));
   }
   // The voice regression test (test/voice.html), only for this computer.
   if (req.method === "GET" && url.pathname === "/test/voice.html" && isLocal(req)) {
