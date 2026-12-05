@@ -39,7 +39,7 @@ const MATERIALS = [
   [/\b(aluminium|aluminum)\b/, "aluminium"],
   [/\b(non-? ?stick)\b/, "non-stick"],
   [/\bceramic\b/, "ceramic"],
-  [/\bcast iron\b/, "cast iron"],
+  [/\bcast iron\b|\biron (?=tawa|tava|kadai|kadhai|pan|skillet)|\blohe (?:ki|ka) (?=tawa|tava|kadai|kadhai)/, "cast iron"],
 ];
 
 const WORDS_FOR_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, saat: 7 };
@@ -86,7 +86,7 @@ export function needsIn(text) {
   return n;
 }
 
-function kindIn(text) {
+export function kindIn(text) {
   for (const k of KINDS) for (const name of k.names) {
     const re = new RegExp(`\\b${name.replace(/ /g, "\\s+")}\\b`);
     if (re.test(text)) return { kind: k, rest: text.replace(re, " ") };

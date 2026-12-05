@@ -69,6 +69,9 @@ On shop.ttkprestige.com the customer never has to leave the chat:
 - **Cart**: change quantities or remove items from the cart icon in the chat header.
 - **Checkout**: opens the store's own secure checkout page inside the widget (address, delivery, payment). When the order is placed, the chat says so and the conversation carries on.
 - **Comparing:** when the customer weighs two or three products ("Nakshatra vs Svachh", "kaunsa lu", "வித்தியாசம்"), or the answer recommends one of several, the cards get a **My pick** badge on the recommended one and a small table underneath with what tells them apart (size, material, base, power, jars, warranty), from the website's own specs.
+- **Staying on the product:** "tell me more about this", "its price", "does it work on induction?", "the one you suggested" are answered from the page of the product recommended last (the widget sends its card), without a new search that could switch products. "Another", "cheaper" or "compare" search again.
+- **Gas only:** once the customer says "only for gas", "not induction" or "don't suggest induction ones", every cookware search leaves out what works on induction for the rest of the chat; when nothing fits, the reply says so and asks before offering others.
+- **Message box:** grows with the text up to 7 lines, then scrolls inside; Enter sends on a computer (Shift+Enter for a new line), Enter is a new line on a phone; line breaks are kept.
 - The conversation is saved for 7 days in the browser, shared by all tabs, with a "Welcome back!" bubble when a customer returns.
 
 Cart and checkout only work when the widget runs on the store itself (same site, same cart). On other pages, like the local demo, the product view shows a "Buy on website" link instead.

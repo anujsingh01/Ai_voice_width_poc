@@ -157,8 +157,10 @@
     ".chip{border:1px solid #ddd;background:#fff;border-radius:999px;padding:6px 11px;font-size:12.5px;cursor:pointer;color:#333}" +
     ".chip:hover{border-color:var(--c);color:var(--c)}" +
     ".bar{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #eee;align-items:center;background:#fff}" +
-    ".bar input{flex:1;border:1px solid #ddd;border-radius:999px;padding:10px 14px;font-size:14px;outline:none;color:#1d1d1f;background:#fff}" +
-    ".bar input:focus{border-color:var(--c)}" +
+    // The message box grows with the text up to 7 lines (20px each), then scrolls inside.
+    ".bar textarea{flex:1;min-width:0;resize:none;border:1px solid #ddd;border-radius:20px;padding:9px 14px;font:inherit;font-size:14px;line-height:20px;height:40px;max-height:162px;overflow-y:hidden;outline:none;color:#1d1d1f;background:#fff;box-sizing:border-box}" +
+    ".bar textarea:focus{border-color:var(--c)}" +
+    ".bar{align-items:flex-end}.m.user{white-space:pre-wrap}" +
     ".round{width:40px;height:40px;border-radius:50%;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}" +
     ".round svg{width:20px;height:20px}" +
     ".send{background:var(--c);color:#fff}.send:disabled{opacity:.4;cursor:default}" +
@@ -215,7 +217,7 @@
     '<div class="status"></div>' +
     '<form class="bar">' +
     (canListen || canRecord ? '<button type="button" class="round mic" title="Talk to me" aria-label="Talk">' + icon("mic") + "</button>" : "") +
-    '<input type="text" placeholder="Type your question…" aria-label="Message" autocomplete="off" />' +
+    '<textarea rows="1" placeholder="Type your question…" aria-label="Message" autocomplete="off"></textarea>' +
     '<button type="submit" class="round send" aria-label="Send" disabled>' + icon("send") + "</button>" +
     "</form></div>" +
     '<div class="pv" role="region" aria-label="Product details">' +
@@ -226,7 +228,25 @@
 
   var $ = function (s) { return root.querySelector(s); };
   var launcher = $(".launcher"), panel = $(".panel"), msgsEl = $(".msgs"), chipsEl = $(".chips");
-  var form = $(".bar"), input = $(".bar input"), sendBtn = $(".send"), micBtn = $(".mic");
+  var form = $(".bar"), input = $(".bar textarea"), sendBtn = $(".send"), micBtn = $(".mic");
+  // Fit the box to its text (up to 7 lines, then a scrollbar inside), whether
+  // the customer typed it or the mic wrote it there.
+  function fitInput() {
+    input.style.height = "auto";
+    var max = 162, h = Math.min(input.scrollHeight + 2, max);
+    input.style.height = Math.max(40, h) + "px";
+    input.style.overflowY = input.scrollHeight + 2 > max ? "auto" : "hidden";
+  }
+  (function () {
+    var d = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    Object.defineProperty(input, "value", { get: function () { return d.get.call(input); }, set: function (v) { d.set.call(input, v); fitInput(); }, configurable: true });
+  })();
+  // A computer: Enter sends, Shift+Enter starts a new line. A phone: Enter is a new line; the send button sends.
+  input.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || MOBILE) return;
+    e.preventDefault();
+    if (input.value.trim() && !sendBtn.disabled) form.requestSubmit ? form.requestSubmit() : form.onsubmit(new Event("submit"));
+  });
   var speakerBtn = $(".speaker"), statusEl = $(".status");
   var pv = $(".pv"), pvBody = $(".pvbody"), pvFoot = $(".pvfoot"), expandBtn = $(".expand"), nudge = $(".nudge");
   var langSel = $(".lang");
@@ -846,6 +866,15 @@
       if (m.role === "assistant" && m.cards && m.cards.length) return m.cards[0];
     }
     return null;
+  }
+  // The product the conversation is about: the last one recommended (its
+  // "My pick" card, else the first card), so "tell me more about this" stays on it.
+  function focusUrl() {
+    for (var i = history.length - 1; i >= 0; i--) {
+      var m = history[i];
+      if (m.role === "assistant" && m.cards && m.cards.length) return (m.cards.filter(function (c) { return c.best; })[0] || m.cards[0]).url;
+    }
+    return undefined;
   }
   function welcomeBack() {
     if (welcomed || context().length || !history.length || !history[history.length - 1].old) return;
@@ -1632,7 +1661,7 @@
     p.ready = fetch(cfg.server + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, lang: chosenLang.name || undefined, turnCheck: true }),
+      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, lang: chosenLang.name || undefined, focus: focusUrl(), turnCheck: true }),
       signal: p.aborter ? p.aborter.signal : undefined,
     }).then(async function (res) {
       if (!res.ok || !res.body) return "error";
@@ -2024,7 +2053,7 @@
         var res = await fetch(cfg.server + "/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined }),
+          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined, focus: focusUrl() }),
           signal: aborter ? aborter.signal : undefined,
         });
         if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; }
@@ -2221,6 +2250,7 @@
     listen();
   };
   input.oninput = function () {
+    fitInput();
     sendBtn.disabled = busy || !input.value.trim();
     clearTimeout(nudgeTimer);
     // Starting to type while the assistant is talking: stop talking, switch to text.

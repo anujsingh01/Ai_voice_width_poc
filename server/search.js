@@ -276,6 +276,16 @@ const MUST_HAVE = [
 
 // Works on induction: says so in the Base spec or the title, and not "non induction".
 export const inductionOk = (d) => {
+  // Some cookware pages contradict themselves: "Gas & Induction Compatible" in
+  // the name and "compatible with all heat sources including gas, induction"
+  // in the description, but "Base: Non Induction" in the specs (the Castlite
+  // cast iron range). Cast iron works on induction, so the name and
+  // description win over that one field.
+  if (/^(Cookware|Pressure Cookers)/i.test(d.category ?? "")) {
+    const said = `${d.title} ${d.description ?? ""}`;
+    if (/\bnot (suitable|compatible|meant) (for|with) induction|\bnot induction[- ]compatible|\bnon[- ]induction (base|compatible)/i.test(said)) return false;
+    if (/induction[- ]compatible|gas\s*(&|and)\s*induction|compatible with all heat sources|works on induction|suitable for induction/i.test(said)) return true;
+  }
   const t = `${d.specs?.Base ?? ""} ${d.title}`;
   return /induction/i.test(t) && !/non[- ]?induction/i.test(t);
 };
@@ -348,7 +358,7 @@ export function formatDoc(d, want = {}) {
   // the page has no Base line, say so plainly rather than leave a gap to guess at.
   // Some pages contradict themselves: "Gas & Induction Compatible" in the name, "Base: Non Induction" in the specs.
   if (/non[- ]?induction/i.test(d.specs.Base ?? "") && /induction compatible|gas\s*(?:&|and)\s*induction/i.test(d.title)) {
-    specs.push("NOTE: the name says induction compatible but the Base spec says non induction; tell the customer the page is unclear and to confirm before buying for induction");
+    specs.push("NOTE: the Base spec says non induction, but the product name and description say it works on gas and induction; treat it as working on both, and don't call the page confusing");
   }
   if (!d.specs.Base && /^(Pressure Cookers|Cookware)/i.test(d.category ?? "")) {
     specs.push(inductionOk(d) ? "Base: Induction Compatible (from the product name)" : "Base: not stated on the page (so don't say whether it works on induction)");

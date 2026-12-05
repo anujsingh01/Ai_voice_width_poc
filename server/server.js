@@ -25,7 +25,7 @@ import { AnswerCache, questionKey, fingerprint, normalize } from "./cache.js";
 import { Verify, whatsappReady } from "./verify.js";
 import { salesNote, storeOffers, styleFor } from "./sales.js";
 import { startWhisper, transcribe } from "./stt.js";
-import { fastPlan } from "./fastlane.js";
+import { fastPlan, kindIn, needsIn } from "./fastlane.js";
 import { fastReply } from "./fastreply.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -155,8 +155,8 @@ const VOICE_NOTE =
 
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
-const REMINDER = "(Reply rules: answer this latest message in the script they wrote it in: Malayalam script gets Malayalam script, Tamil gets Tamil, Devanagari gets Devanagari, and English letters (Hinglish too) get English letters, never another script. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later.)";
-const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later.)";
+const REMINDER = "(Reply rules: answer this latest message in the script they wrote it in: Malayalam script gets Malayalam script, Tamil gets Tamil, Devanagari gets Devanagari, and English letters (Hinglish too) get English letters, never another script. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only.)";
+const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them). Never offer to check or look something up later. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only.)";
 
 const hits = new Map();
 function rateLimited(ip, bucket = "chat", perMinute = 20) {
@@ -286,8 +286,19 @@ async function handleChat(req, res) {
   // A clear, common request is planned by rules (fastlane.js), 1.5-2 s sooner;
   // anything else, or FAST_LANE=off, goes to the planner model.
   const lastReply = String(messages.slice(0, -1).filter((m) => m.role === "assistant").at(-1)?.content ?? "");
-  const fast = process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
-  const plan = fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
+  // "Tell me more about this product", "does it work on induction?", "the one
+  // you suggested": the product recommended last (the widget sends its card),
+  // answered from its own page instead of a new search that could switch products.
+  const said = asked.toLowerCase();
+  const named = kindIn(said)?.kind;
+  // A message that sets a requirement ("only for gas", "not induction") is a new request, not a question about it.
+  const refersBack = (STRONG_REF.test(asked) || (WEAK_REF.test(asked) && !named)) && !WANTS_OTHER.test(asked) && !SETS_REQUIREMENT.test(asked);
+  const focused = typeof body.focus === "string" && refersBack ? index.product(body.focus.split(/[?#]/)[0]) : null;
+  const focusDoc = focused?.kind === "product" && (!named || `${focused.title} ${focused.category}`.toLowerCase().includes(named.label.split(" ").at(-1))) ? focused : null;
+  const userText = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
+  const gasOnly = GAS_ONLY.test(userText);
+  const fast = focusDoc || gasOnly || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  const plan = focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   // Voice turns sent at a pause: first say whether the customer has finished.
   // If they haven't, stop here and let the widget keep listening.
@@ -297,6 +308,22 @@ async function handleChat(req, res) {
     if (!done) return res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end("\u0015");
   }
   if (!gate.internal) verify.count({ ...who, phone: gate.phone });
+  // Gas only: every cookware search leaves out what works on induction, and
+  // when the planner ran none ("don't suggest induction ones"), the last
+  // product they asked for is searched again that way. Not left to memory.
+  if (gasOnly && plan && !plan.focus) {
+    // By words, not category: the gas-only tawas sit under "Non-stick", not "Roti tawa".
+    plan.searches = plan.searches.map((x) => (x && COOKWARE_SEARCH.test(`${x.query} ${x.category ?? ""}`) ? { ...x, category: undefined, induction: false } : x));
+    if (!plan.searches.length) {
+      const turn = messages.filter((m) => m.role === "user").map((m) => String(m.content).toLowerCase()).reverse().find((t) => kindIn(t));
+      const k = turn && kindIn(turn).kind;
+      if (k && COOKWARE_SEARCH.test(k.query)) plan.searches = [{ query: k.query, ...(needsIn(userText).material ? { material: needsIn(userText).material } : {}), induction: false }];
+    }
+    // Gas-only in that material may not exist (every cast iron tawa also works
+    // on induction); the same kind in any material shows what does, to offer instead.
+    const withMaterial = plan.searches.find((x) => x?.material && x.induction === false);
+    if (withMaterial && plan.searches.length < 4) plan.searches.push({ ...withMaterial, material: undefined, query: withMaterial.query.replace(/\b(cast iron|iron|aluminium|stainless steel|steel|hard anodised|triply|non-?stick)\b/gi, "").trim() || withMaterial.query });
+  }
   if (plan) {
     found = runPlan(index, plan, last.content);
     if (process.env.DEBUG) console.log(`plan (${plan.fast ? "fast lane, " : ""}${Date.now() - started} ms): ${JSON.stringify(plan)}`);
@@ -309,6 +336,7 @@ async function handleChat(req, res) {
     const guess = index.compare(last.content, 4) ?? index.search(query, 4, last.content);
     found = guess.map((d) => formatDoc(d, wantsDetail(last.content))).join("\n\n---\n\n");
   }
+  if (focusDoc) found = `THE PRODUCT THEY MEAN (the one you recommended last):\n${formatDoc(focusDoc, { care: true, warranty: true, size: true })}`;
   const docs = productsIn(found);
 
   // The fast lane's own reply (fastreply.js): written from sentence patterns
@@ -362,6 +390,8 @@ async function handleChat(req, res) {
     content: [
       { type: "text", text: `<store_search_results>\n${found || "(No searches were needed for this message.)"}\n</store_search_results>` },
       ...(note ? [{ type: "text", text: note }] : []),
+      ...(gasOnly ? [{ type: "text", text: "(The customer wants gas-only products: don't recommend anything that works on induction, including products mentioned earlier in this chat. If the results above have none, say plainly that we don't have one, and ask whether they'd like to see other options. A search in the material they asked for (cast iron, say) that found nothing means none of that material is gas-only, since ours work on gas and induction, not that we don't sell it: say \"we don't have a gas-only cast iron tawa; ours also work on induction\", never \"we don't have cast iron tawas\".)" }] : []),
+      ...(focusDoc ? [{ type: "text", text: `(They're asking about the product you recommended last, ${focusDoc.title}. Answer about this product, from its page above; don't switch to another product unless they ask for alternatives.)` }] : []),
       ...(Chosen ? [{ type: "text", text: Chosen === "English" ? "(The customer chose English for this chat. Reply in English.)" : `(The customer chose ${Chosen} for this chat. Reply in ${Chosen}, in its own script; keep product names in English letters. What they said may have been written down from their voice and misspelt.)` }] : []),
       ...(!Chosen && wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
       // English letters (English or Hinglish): replies sometimes slipped into Devanagari ("Bढ़िया").
@@ -541,6 +571,20 @@ const BRAND = new Set(["prestige", "judge", "by", "the", "ttk"]);
 const nameKey = (title) => tokenize(title).filter((t) => !BRAND.has(t)).slice(0, 2).join(" ");
 // The model without its size or colour: "Nakshatra Plus Aluminium Pressure Cooker, 5 Litres" and "..., 3 Litres" match.
 const modelKey = (title) => tokenize(title.replace(/\([^)]*\)/g, " ")).filter((t) => !BRAND.has(t) && !/^\d/.test(t) && !/^(l|ltr|litres?|liters?|ml|cm|mm|w|watts?)$/.test(t)).join(" ");
+// A message about the product already on the table: "this", "it", "its",
+// "the one you suggested", "yeh", "iska", "इसका"; and one asking for something
+// else instead ("another", "cheaper", "compare", "dusra").
+// "this", "this one", "you suggested", "iska" point at it clearly; "it",
+// "its", "that" only when no kind of product is named ("a tawa that I can use"
+// is a new request).
+const STRONG_REF = /\b(this|this one|that one|that product|same one|the one you|you (just )?(suggested|showed|recommended|mentioned)|previous (one|product)|earlier one|first one|the product you|yeh|yahi|isme|iska|iski|iske|isse|wahi)\b|यह|इसका|इसकी|इसमें/i;
+const WEAK_REF = /\b(it|its|it's|that|woh|wo|uska|uski|usme)\b|वह|वो|उस/i;
+const SETS_REQUIREMENT = /\b(only|not|don'?t|do not|without|no|never|nahi|mat)\b|नहीं|सिर्फ/i;
+// Gas only, induction ruled out, anywhere in the chat: it stays until they change it.
+const GAS_ONLY = /\b(?:only|just)\s+(?:for\s+|on\s+|use\s+on\s+)?(?:a\s+|the\s+)?gas\b|\bgas[- ]only\b|\bonly\s+(?:on|for)\s+(?:a\s+)?gas\b|\bnot\s+(?:for\s+|on\s+|an?\s+)?induction\b|\bno\s+induction\b|\binduction[- ](?:compatible\s+)?(?:wala\s+|wali\s+)?nahi\b|\b(?:don'?t|do not)\s+(?:suggest|show|want|need)\s+(?:any\s+)?induction\b|\bwithout\s+induction\b|\bnon[- ]induction\b|सिर्फ गैस|इंडक्शन नहीं/i;
+const COOKWARE_SEARCH = /tawa|tava|kadai|kadhai|pan|cooker|cookware|handi|tope|casserole|wok|sauce/i;
+const WANTS_OTHER = /\b(other|another|different|alternatives?|cheaper|costlier|bigger|smaller|similar|else|more options|options|compare|vs|versus|instead|dusra|doosra|koi aur|aur koi|sasta|sasti)\b|दूसरा|सस्ता|और कोई/i;
+
 // The Indian script a message is mostly written in ("Malayalam"), or "".
 const SCRIPT_NAMES = [["Devanagari", /[\u0900-\u097F]/g], ["Bengali", /[\u0980-\u09FF]/g], ["Gujarati", /[\u0A80-\u0AFF]/g], ["Tamil", /[\u0B80-\u0BFF]/g], ["Telugu", /[\u0C00-\u0C7F]/g], ["Kannada", /[\u0C80-\u0CFF]/g], ["Malayalam", /[\u0D00-\u0D7F]/g]];
 function scriptOf(text) {
