@@ -1945,8 +1945,14 @@
     listening = {
       cloud: turn,
       // Tapping the mic: "I'm done" (or put the mic away if nothing was said).
-      // A stray word left in the box from a while ago doesn't stop the mic going off.
-      finish: function () { if (turn.partial && turn.c && Date.now() - turn.partialAt < 2500) return turn.c.flush(true); close(); input.value = ""; setVoiceMode(false); },
+      // Tapping the mic always turns it off, at once, even with someone still
+      // talking nearby (Scribe ends turns by itself, so a tap needn't mean
+      // "I'm done"). Words just said are still asked, as typed text.
+      finish: function () {
+        var text = turn.partial && Date.now() - turn.partialAt < 2500 ? turn.partial : "";
+        close(); input.value = ""; setVoiceMode(false);
+        if (text) send(text);
+      },
       cancel: function () { close(); },
     };
     micBtn.classList.add("live");

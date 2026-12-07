@@ -898,6 +898,20 @@ var SCENARIOS = {
     var off = !T.root().querySelector(".mic").classList.contains("live");
     return [off && T.asked().length === 0, "mic off " + off + ", asked " + JSON.stringify(T.asked())];
   } },
+  scribeTapWhileTalking: { what: "Someone keeps talking near the mic and the customer taps it: the mic goes off at once and stays off; the words just said are asked once", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    T.scribe.autoCommit = false;
+    var talking = T.scribeSay("and I was saying that when I use the free version it keeps going");
+    await T.sleep(1600);
+    T.root().querySelector(".mic").click();
+    await T.sleep(300);
+    var offAtOnce = !T.root().querySelector(".mic").classList.contains("live");
+    await talking;
+    await T.sleep(4000);
+    var stillOff = !T.root().querySelector(".mic").classList.contains("live");
+    return [offAtOnce && stillOff && T.asked().length === 1, "off at once " + offAtOnce + ", still off " + stillOff + ", asked " + JSON.stringify(T.asked())];
+  } },
   scribeHindiPicked: { what: "Hindi picked in the language list: Scribe is told the language (language_code=hi)", run: async function () {
     await T.startVoice();
     await T.until(function () { return T.scribe.opened >= 1; }, 4000);
