@@ -41,7 +41,7 @@
   // Phone scenarios: Whisper-only listening (as on iPhone and Android), chosen through localStorage.
   localStorage.removeItem("prestige-listen");
   localStorage.removeItem("prestige-lang");
-  if (scenario === "hindiPicked" || scenario === "hindiEcho") localStorage.setItem("prestige-lang", "hi");
+  if (scenario === "hindiPicked" || scenario === "hindiEcho" || scenario === "scribeHindiPicked") localStorage.setItem("prestige-lang", "hi");
   // phoneReal: a real iPhone's browser (its user agent), with no setting forcing Whisper.
   if (/^phone/.test(scenario) && scenario !== "phoneReal") localStorage.setItem("prestige-listen", "whisper");
   // ios*: an iPhone browser on a server without Whisper (as live): Safari's own recognizer listens.
@@ -50,8 +50,8 @@
   // Whisper and phone scenarios: a pretend recorder (the widget's audio capture) and a pretend /api/stt.
   // T.level is how loud the microphone is: a quiet room, or someone talking.
   T.level = 0.001;
-  if (/^(whisper|phone)/.test(scenario)) {
-    T.stt = true; T.sttMs = 800; T.sttCalls = 0;
+  if (/^(whisper|phone|scribe)/.test(scenario)) {
+    if (!/^scribe/.test(scenario)) { T.stt = true; T.sttMs = 800; T.sttCalls = 0; }
     if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
     navigator.mediaDevices.getUserMedia = function () { return Promise.resolve({ getTracks: function () { return [{ stop: function () {} }]; } }); };
     var FakeAC = function () { this.sampleRate = 16000; this.destination = {}; };
@@ -63,6 +63,72 @@
     };
     FakeAC.prototype.close = function () {}; FakeAC.prototype.resume = function () {};
     window.AudioContext = window.webkitAudioContext = FakeAC;
+  }
+  // ---- pretend ElevenLabs Scribe (scribe* scenarios) ----
+  // A WebSocket that behaves like Scribe realtime: session_started, then
+  // words as partial transcripts while the customer talks, then a committed
+  // transcript with the language. It writes down only audio it was sent, so
+  // words said while the widget isn't sending are lost, and if the widget
+  // sends the speaker's sound while it talks, the fake writes that echo down.
+  if (/^scribe/.test(scenario)) {
+    T.listen = "elevenlabs";
+    var SC = T.scribe = { opened: 0, urls: [], chunks: 0, loudWhileSpeaking: 0, commitsAsked: 0, rates: [], ws: null, lastLoud: 0, autoCommit: true, failWith: "", tokenFails: false };
+    var FakeWS = function (url) {
+      var self = this;
+      this.readyState = 0; SC.opened++; SC.urls.push(url); SC.ws = this;
+      setTimeout(function () {
+        self.readyState = 1;
+        if (self.onopen) self.onopen({});
+        self._msg({ message_type: "session_started", session_id: "s" + SC.opened });
+        if (SC.failWith) setTimeout(function () { self._msg({ message_type: SC.failWith, error: "pretend" }); }, 50);
+      }, 60);
+    };
+    FakeWS.prototype._msg = function (m) { if (this.readyState === 1 && this.onmessage) this.onmessage({ data: JSON.stringify(m) }); };
+    FakeWS.prototype.send = function (raw) {
+      var m = JSON.parse(raw), bin = atob(m.audio_base_64), loud = false;
+      for (var i = 1; i < bin.length; i += 2) if (bin.charCodeAt(i) !== 0 && bin.charCodeAt(i) !== 255) { loud = true; break; }
+      SC.chunks++; SC.rates.push(m.sample_rate);
+      if (loud) { SC.lastLoud = performance.now(); (SC.loudTimes = SC.loudTimes || []).push(SC.lastLoud); }
+      var speakerOn = S.speaking;
+      if (loud && speakerOn) { SC.loudWhileSpeaking++; if (T.echo && !SC.echoing) { SC.echoing = true; var said = S.cur ? S.cur.text : "echo"; var me = this; setTimeout(function () { SC.echoing = false; me._msg({ message_type: "committed_transcript_with_timestamps", text: said, language_code: "eng", words: [] }); }, 300); } }
+      if (m.commit) { SC.commitsAsked++; if (SC.heard) this._commit(); }
+    };
+    FakeWS.prototype._commit = function () {
+      var t = SC.heard; SC.heard = "";
+      if (!t) return;
+      this._msg({ message_type: "committed_transcript", text: t });
+      this._msg({ message_type: "committed_transcript_with_timestamps", text: t, language_code: SC.lang || "eng", words: [] });
+    };
+    FakeWS.prototype.close = function () {
+      if (this.readyState === 3) return;
+      this.readyState = 3; var self = this;
+      setTimeout(function () { if (self.onclose) self.onclose({ code: 1000 }); }, 5);
+    };
+    // The service hangs up (network blip, session limit).
+    T.scribeDrop = function () { var w = SC.ws; if (w && w.readyState === 1) { w.readyState = 3; if (w.onclose) w.onclose({ code: 1006 }); } };
+    window.WebSocket = FakeWS;
+    // The customer talks: the mic at `level` (0.12 near the device, 0.005 a
+    // conversation across the room), a word every wordMs. A word is written
+    // down once its audio reaches Scribe: loud audio sent from just before it
+    // to 0.8 s after it (the widget sends the half second before its gate
+    // opens). Words whose audio never arrives are lost.
+    T.scribeSay = async function (text, lang, wordMs, level) {
+      wordMs = wordMs || 220; T.truth = text; SC.lang = lang || "eng"; T.note("customer says (Scribe" + (level ? ", level " + level : "") + "): " + text);
+      T.level = level || 0.12;
+      var ws = text.split(" "), at = [], shown = "";
+      var heard = function () {
+        var lt = SC.loudTimes || [];
+        return ws.filter(function (w, i) { return at[i] !== undefined && lt.some(function (t) { return t >= at[i] - 450 && t <= at[i] + 800; }); }).join(" ");
+      };
+      var tick = function () { var h = heard(); if (h !== shown && SC.ws && SC.ws.readyState === 1) { shown = h; SC.heard = h; SC.ws._msg({ message_type: "partial_transcript", text: h }); } };
+      for (var i = 0; i < ws.length; i++) { await sleep(wordMs); at[i] = performance.now(); tick(); }
+      await sleep(300);
+      T.level = 0.001;
+      await sleep(500); tick();
+      ws.forEach(function (w, i) { if (heard().split(" ").indexOf(w) < 0) T.lost.push(w); });
+      // Scribe's turn prediction: the turn is over a moment after they stop.
+      if (SC.autoCommit) { await sleep(200); if (SC.ws && SC.ws.readyState === 1) SC.ws._commit(); }
+    };
   }
   // A clean start: no saved chat, no learned pause lengths.
   ["prestige-chat-history", "prestige-pause-ms", "prestige-check-ms", "prestige-chat-verified"].forEach(function (k) { localStorage.removeItem(k); });
@@ -190,7 +256,8 @@
   window.fetch = function (url, opts) {
     opts = opts || {};
     var u = String(url);
-    if (u.indexOf("/api/health") >= 0) return Promise.resolve(json({ ok: true, tts: T.tts || false, ttsStream: !!T.ttsStream, stt: T.stt ? "whisper" : false }));
+    if (u.indexOf("/api/health") >= 0) return Promise.resolve(json({ ok: true, tts: T.tts || false, ttsStream: !!T.ttsStream, stt: T.stt ? "whisper" : false, listen: T.listen || false }));
+    if (u.indexOf("/api/listen/token") >= 0) return sleep(80).then(function () { return T.scribe.tokenFails ? new Response("{}", { status: 502 }) : json({ token: "tok" + T.scribe.opened, url: "wss://fake.example/v1/speech-to-text/realtime?model_id=scribe_v3_live&commit_strategy=turn_prediction" }); });
     // Streamed voice: an id for a sentence the real server doesn't know, so the player's request fails.
     if (u.indexOf("/api/tts/start") >= 0) { T.note("stream asked for: " + JSON.parse(opts.body).text); return Promise.resolve(json({ id: "no-such-sentence" })); }
     if (u.indexOf("/api/stt") >= 0) {
@@ -210,7 +277,7 @@
     }
     if (u.indexOf("/api/chat") < 0) return realFetch(url, opts);
     var body = JSON.parse(opts.body), last = body.messages[body.messages.length - 1].content;
-    T.calls.push({ check: !!body.turnCheck, text: last, lang: body.lang });
+    T.calls.push({ check: !!body.turnCheck, text: last, lang: body.lang, spoken: body.spoken });
     var enc = new TextEncoder(), signal = opts.signal, stopped = false;
     var stream = new ReadableStream({
       start: async function (c) {
@@ -235,6 +302,8 @@
   T.answers = function () { return T.history().filter(function (m) { return m.role === "assistant"; }).length; };
   T.listening = function () { return !!R.active && T.root().querySelector(".mic").classList.contains("live") && /^Listening/.test(T.status()); };
   T.status = function () { return T.root().querySelector(".status").textContent; };
+  T.cloudListening = function () { return T.root().querySelector(".mic").classList.contains("live") && /^Listening/.test(T.status()) && !S.speaking && !S.pending && T.scribe.ws && T.scribe.ws.readyState === 1; };
+  T.cloudBack = function (answers, ms) { return T.until(function () { return T.answers() >= answers && T.cloudListening(); }, ms || 15000); };
   T.until = async function (cond, ms) { var end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(100); } return cond(); };
   T.startVoice = async function () {
     T.root().querySelector(".launcher").click();
@@ -722,6 +791,118 @@ var SCENARIOS = {
     await T.say("I need a kettle");
     var ok = await T.until(function () { return T.asked().indexOf("I need a kettle") >= 0; }, 9000);
     return [ok, "asked " + JSON.stringify(T.asked()) + ", status \"" + T.status() + "\""];
+  } },
+  scribeBasic: { what: "Scribe listening: words appear as spoken, the question is asked once Scribe says the turn is over, answered, and the mic is back on the same connection", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    var sawLive = false, watch = setInterval(function () { var v = T.root().querySelector("textarea, input").value; if (/cooker for/.test(v)) sawLive = true; }, 50);
+    await T.scribeSay("I need a cooker for four people");
+    var ok = await T.cloudBack(1, 20000);
+    await T.scribeSay("on gas");
+    var ok2 = await T.cloudBack(2, 20000);
+    clearInterval(watch);
+    var sc = T.scribe, url = sc.urls[0] || "";
+    return [ok && ok2 && sawLive && JSON.stringify(T.asked()) === JSON.stringify(["I need a cooker for four people", "on gas"]) && sc.opened === 1 && /token=tok/.test(url) && /audio_format=pcm_16000/.test(url) && sc.loudWhileSpeaking === 0 && !T.rec.starts,
+      "asked " + JSON.stringify(T.asked()) + ", live words " + sawLive + ", connections " + sc.opened + ", audio sent while speaking " + sc.loudWhileSpeaking + ", Chrome recognizer starts " + T.rec.starts + ", url " + url.replace(/^.*\?/, "?")];
+  } },
+  scribeHindi: { what: "Scribe hears Hindi: the turn goes to the server marked as spoken Hindi, so the answer comes in Hindi", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("मुझे चार लोगों के लिए कुकर चाहिए", "hin");
+    var ok = await T.until(function () { return T.answers() >= 1; }, 15000);
+    var c = T.calls.filter(function (x) { return !x.check; }).pop() || T.calls.pop() || {};
+    return [ok && c.spoken === "hindi" && /कुकर/.test(T.asked()[0] || ""), "asked " + JSON.stringify(T.asked()) + ", spoken " + c.spoken];
+  } },
+  scribeEcho: { what: "Scribe with loud speakers: nothing is sent while it speaks, so its own voice never comes back as a question", run: async function () {
+    T.echo = true;
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    var ok = await T.cloudBack(1, 20000);
+    await T.sleep(5000);
+    return [ok && T.asked().length === 1 && T.scribe.loudWhileSpeaking === 0, "asked " + JSON.stringify(T.asked()) + ", audio sent while speaking " + T.scribe.loudWhileSpeaking];
+  } },
+  scribeNoCommit: { what: "Scribe never ends the turn by itself: 3 s after the words stop, the widget asks it to, and the question is asked", run: async function () {
+    T.scribe.autoCommit = false;
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a kettle");
+    var ok = await T.until(function () { return T.asked().indexOf("I need a kettle") >= 0; }, 8000);
+    return [ok && T.scribe.commitsAsked >= 1, "asked " + JSON.stringify(T.asked()) + ", commits asked " + T.scribe.commitsAsked];
+  } },
+  scribeAuthFails: { what: "Scribe refuses the key (auth error): Chrome's recognizer takes over and the question is still heard", run: async function () {
+    T.scribe.failWith = "auth_error";
+    await T.startVoice();
+    await T.until(function () { return T.listening(); }, 5000);
+    await T.say("I need a kettle");
+    var ok = await T.until(function () { return T.asked().indexOf("I need a kettle") >= 0; }, 10000);
+    return [ok && T.rec.starts >= 1, "asked " + JSON.stringify(T.asked()) + ", Chrome recognizer starts " + T.rec.starts];
+  } },
+  scribeTokenFails: { what: "The listening token can't be had (server error): Chrome's recognizer takes over", run: async function () {
+    T.scribe.tokenFails = true;
+    await T.startVoice();
+    await T.until(function () { return T.listening(); }, 5000);
+    await T.say("I need a kettle");
+    var ok = await T.until(function () { return T.asked().indexOf("I need a kettle") >= 0; }, 10000);
+    return [ok && T.scribe.opened === 0, "asked " + JSON.stringify(T.asked()) + ", connections " + T.scribe.opened];
+  } },
+  scribeDrop: { what: "The Scribe connection drops after the first answer: it reconnects and the next question is heard", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.cloudBack(1, 20000);
+    T.scribeDrop();
+    await T.until(function () { return T.cloudListening(); }, 5000);
+    await T.scribeSay("on gas");
+    var ok = await T.until(function () { return T.asked().indexOf("on gas") >= 0; }, 10000);
+    return [ok && T.scribe.opened === 2, "asked " + JSON.stringify(T.asked()) + ", connections " + T.scribe.opened];
+  } },
+  scribeRoomVoices: { what: "People talking across the room (quiet at the mic) never become a question; the customer near the mic is heard, first word included", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("haan chai yahin pe pi lenge neeche canteen mein", "hin", 220, 0.005);
+    await T.sleep(1500);
+    var none = T.asked().length === 0;
+    await T.scribeSay("I need a cooker for four people");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [none && ok && T.asked()[0] === "I need a cooker for four people", "asked " + JSON.stringify(T.asked()) + ", room talk ignored " + none];
+  } },
+  scribeRoomThenNear: { what: "A conversation goes on in the room for 6 s, then the customer speaks: only the customer's words are asked, and the status says how to be heard", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    T.level = 0.005;
+    await T.sleep(6000);
+    var hint = /closer to the mic/.test(T.status());
+    await T.scribeSay("show me a kadai", "eng");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [ok && hint && JSON.stringify(T.asked()) === JSON.stringify(["show me a kadai"]), "asked " + JSON.stringify(T.asked()) + ", hint shown " + hint];
+  } },
+  scribeStrayWord: { what: "A stray \"hmm\" that Scribe never turns into a turn is cleared from the box after a few seconds, nothing is asked, and the next question works", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    T.scribe.ws._msg({ message_type: "partial_transcript", text: "हम्म।" });
+    var box = function () { return T.root().querySelector("textarea").value; };
+    var shown = box() === "हम्म।";
+    var cleared = await T.until(function () { return box() === ""; }, 7000);
+    await T.scribeSay("I need a kettle");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [shown && cleared && ok && JSON.stringify(T.asked()) === JSON.stringify(["I need a kettle"]), "shown " + shown + ", cleared " + cleared + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeMicOffStray: { what: "With a stray word from a while ago in the box, tapping the mic turns it off (doesn't send the stray word)", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    T.scribe.ws._msg({ message_type: "partial_transcript", text: "हाँ।" });
+    await T.sleep(2800);
+    T.root().querySelector(".mic").click();
+    await T.sleep(800);
+    var off = !T.root().querySelector(".mic").classList.contains("live");
+    return [off && T.asked().length === 0, "mic off " + off + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeHindiPicked: { what: "Hindi picked in the language list: Scribe is told the language (language_code=hi)", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.scribe.opened >= 1; }, 4000);
+    var url = T.scribe.urls[0] || "";
+    return [/language_code=hi\b/.test(url), "url " + url.replace(/^.*\?/, "?")];
   } },
   threeTurns: { what: "Three questions in a row, each answered and read out", run: async function () {
     await T.startVoice();

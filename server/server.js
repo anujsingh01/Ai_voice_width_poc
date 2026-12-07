@@ -1072,6 +1072,38 @@ async function elevenLabsTts(text, req, res) {
   audio.pipe(res);
 }
 
+// Listening by ElevenLabs Scribe (realtime speech to text), as voice
+// assistants like ChatGPT do: the page records the mic itself and streams it
+// to Scribe, which writes words as they're spoken, detects the language
+// (Hindi, Tamil, English...) and predicts when the customer has finished.
+// The page connects with a single-use token from here, so the key never
+// reaches it. On by default when an ElevenLabs key is set; LISTEN=off turns
+// it off (then Chrome's own recognizer listens, as before).
+const listenProvider = () => (process.env.ELEVENLABS_API_KEY && process.env.LISTEN !== "off" ? "elevenlabs" : "");
+const SCRIBE_MODEL = () => process.env.ELEVENLABS_STT_MODEL || "scribe_v3_live";
+async function handleListenToken(req, res) {
+  if (!listenProvider()) return res.writeHead(404).end();
+  // Tokens only for the store's own pages, a few a minute: nobody else listens on this account.
+  const origin = req.headers.origin;
+  if (origin && !ALLOWED_ORIGINS.includes("*") && !ALLOWED_ORIGINS.includes(origin)) return res.writeHead(403).end();
+  if (rateLimited(clientIp(req), "listen", 20)) return res.writeHead(429).end();
+  const r = await fetch(`${ELEVENLABS_BASE_URL}/v1/single-use-token/realtime_scribe?max_session_duration_seconds=600`, {
+    method: "POST",
+    headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY },
+  }).catch((err) => ({ ok: false, status: 502, text: async () => err.message }));
+  if (!r.ok) {
+    const why = await r.text();
+    console.error("ElevenLabs listening token failed:", r.status, why.slice(0, 300));
+    return res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: `ElevenLabs said ${r.status}` }));
+  }
+  const { token } = await r.json();
+  const model = SCRIBE_MODEL();
+  // v3 Live predicts the end of the turn; older models commit after silence.
+  const turn = /v3/.test(model) ? "commit_strategy=turn_prediction" : "commit_strategy=vad&vad_silence_threshold_secs=0.9";
+  const ws = `${ELEVENLABS_BASE_URL.replace(/^http/, "ws")}/v1/speech-to-text/realtime?model_id=${encodeURIComponent(model)}&${turn}&include_timestamps=true&include_language_detection=true`;
+  res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ token, url: ws }));
+}
+
 // Streamed voice: the widget asks for a sentence (POST /api/tts/start), gets
 // an id at once, and points its audio player at GET /api/tts/play/<id>, which
 // plays the audio while ElevenLabs is still sending it. Waiting for the whole
@@ -1275,6 +1307,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && url.pathname === "/api/chat") return handleChat(req, res);
   if (req.method === "POST" && url.pathname === "/api/tts") return handleTts(req, res);
   if (req.method === "POST" && url.pathname === "/api/tts/start") return handleTtsStart(req, res);
+  if (req.method === "POST" && url.pathname === "/api/listen/token") return handleListenToken(req, res);
   if (req.method === "GET" && url.pathname.startsWith("/api/tts/play/")) return handleTtsPlay(req, res, url.pathname.slice("/api/tts/play/".length));
   if (req.method === "POST" && url.pathname === "/api/stt") return handleStt(req, res);
   if (req.method === "POST" && url.pathname === "/api/event") return handleEvent(req, res);
@@ -1292,7 +1325,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/api/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, ttsStream: !!tts(), stt: stt?.ready ? "whisper" : false }));
+    return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, ttsStream: !!tts(), listen: listenProvider() || false, stt: stt?.ready ? "whisper" : false }));
   }
   // The voice regression test (test/voice.html), only for this computer.
   if (req.method === "GET" && url.pathname === "/test/voice.html" && isLocal(req)) {

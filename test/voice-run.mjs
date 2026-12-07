@@ -40,16 +40,31 @@ ws.addEventListener("message", (e) => { const m = JSON.parse(e.data); waiting.ge
 const send = (method, params = {}) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
 const read = async (expr) => (await Promise.race([send("Runtime.evaluate", { expression: expr, returnByValue: true }), sleep(10000).then(() => ({ result: {} }))]))?.result?.value;
 
-await send("Page.navigate", { url: `${base}/test/voice.html${only ? `?only=${only}` : ""}` });
+// Each scenario in its own page load (not the runner page's iframes, which
+// stalled for minutes in long headless runs), so one scenario can't slow the next.
+const all = [...fs.readFileSync(new URL("./voice.html", import.meta.url), "utf8").matchAll(/^  ([a-zA-Z0-9]+): \{ what: "((?:[^"\\]|\\.)*)"/gm)].map((m) => m[1]);
+const names = only ? only.split(",") : all;
 const started = Date.now();
-let text = "";
-while (Date.now() - started < 15 * 60000) {
-  await sleep(3000);
-  text = (await read("document.body.innerText")) ?? "";
-  if (/\d+ of \d+ passed/.test(text)) break;
+const fails = [];
+let passed = 0;
+// The scenarios run on real timers; late in a long headless run Chrome
+// sometimes stalls for a while, so a failure gets one more try (and says so).
+const retried = [];
+const runOne = async (name) => {
+  // A page load that never answers (seen once in a long run) can't hold up the rest.
+  await Promise.race([send("Page.navigate", { url: `${base}/test/voice.html?s=${name}&t=${Date.now()}` }), sleep(15000)]);
+  const t0 = Date.now();
+  let res = null;
+  while (!res && Date.now() - t0 < 70000) { await sleep(500); res = await read("window.__result || null"); }
+  return res;
+};
+for (const name of names) {
+  let res = await runOne(name);
+  if (!res?.pass) { retried.push(name); res = await runOne(name); }
+  if (res?.pass) passed++;
+  else fails.push(`FAIL ${name}: ${res ? res.detail : "timed out"}`);
 }
-const rows = (await read(`[...document.querySelectorAll("tr")].slice(1).map((t) => t.innerText.replace(/\\s+/g, " "))`)) ?? [];
-const result = text.match(/(\d+) of (\d+) passed/);
-console.log(result ? result[0] : "Didn't finish in 15 minutes", `(${Math.round((Date.now() - started) / 1000)} s)`);
-for (const r of rows) if (!r.startsWith("PASS")) console.log(" ", r.slice(0, 500));
-done(result && result[1] === result[2] ? 0 : 1);
+if (retried.length) console.log(`Passed only on a second try: ${retried.filter((n) => !fails.some((f) => f.startsWith(`FAIL ${n}:`))).join(", ") || "none"}`);
+console.log(`${passed} of ${names.length} passed (${Math.round((Date.now() - started) / 1000)} s)`);
+for (const f of fails) console.log(" ", f.slice(0, 500));
+done(passed === names.length ? 0 : 1);

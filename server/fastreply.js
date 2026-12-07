@@ -62,6 +62,19 @@ function chosenSize(d, size, label) {
 // when asked (by its Base), a single product rather than a pack. Store order
 // (the search's ranking) decides, except for a first look at an appliance
 // without a budget, where the most affordable of the top few is the friendlier start.
+// A page with next to nothing on it (no description or features, and for a
+// cooker no Base) can't answer the next question ("does it work on
+// induction?"), and some have specs that contradict the title (a "5 Litres"
+// cooker whose Capacity says 1 L). Recommend one only when nothing fuller fits.
+function thin(d) {
+  const said = String(d.description ?? "").length + (d.keyFeatures ?? []).join(" ").length;
+  const cooker = /cookware|pressure cooker/i.test(d.category ?? "");
+  const titleL = num(String(d.title).match(/(\d+(?:\.\d+)?)\s*(?:l|ltrs?|litres?|liters?)\b/i)?.[1] ?? "");
+  // One size in the spec ("1 L"), not a range ("5.5 L and above") or a pack ("3 L & 2 L").
+  const specL = num(String(d.specs?.Capacity ?? "").match(/^\s*(\d+(?:\.\d+)?)\s*L\s*$/i)?.[1] ?? "");
+  return (said < 80 && (!cooker || !d.specs?.Base)) || (titleL > 0 && specL > 0 && Math.abs(titleL - specL) > 0.6 && !(d.variants ?? []).length);
+}
+
 function choose(docs, s, label, startLow) {
   const ok = [];
   for (const d of docs) {
@@ -73,7 +86,9 @@ function choose(docs, s, label, startLow) {
     ok.push({ d, v });
   }
   if (!ok.length) return null;
-  const best = startLow ? ok.slice(0, 4).sort((a, b) => a.v.price - b.v.price)[0] : ok[0];
+  const full = ok.filter((x) => !thin(x.d));
+  const pool = full.length ? full : ok;
+  const best = startLow ? pool.slice(0, 4).sort((a, b) => a.v.price - b.v.price)[0] : pool[0];
   // Sorted by price, the first product the search found is the lowest-priced match.
   return { ...best, lowest: best.d === docs[0] };
 }

@@ -260,6 +260,7 @@
     langSel.onchange = function () {
       chosenLang = LANGS.filter(function (l) { return l.code === langSel.value; })[0] || LANGS[0];
       try { localStorage.setItem(LANG_KEY, chosenLang.code); } catch (e) {}
+      closeCloud();
       // Listening now: start again in the new language.
       if (voiceMode && listening && !current) { listening.cancel(); listen(); }
     };
@@ -1047,7 +1048,7 @@
   fetch(cfg.server + "/api/health")
     .then(function (r) { return r.json(); })
     // Phones start recording on the mic tap (listenPhone), as iPhones require.
-    .then(function (h) { serverTts = h.tts || false; ttsStream = !!h.ttsStream; sttOn = h.stt === "whisper"; if (sttOn && voiceMode && !MOBILE) startRecorder(); })
+    .then(function (h) { serverTts = h.tts || false; ttsStream = !!h.ttsStream; cloudOn = h.listen === "elevenlabs"; sttOn = h.stt === "whisper"; if (sttOn && voiceMode && !MOBILE) startRecorder(); })
     .catch(function () {});
   function goodBrowserVoice() {
     pickVoice();
@@ -1315,7 +1316,7 @@
   // the reply's words can be compared. In Hindi, Tamil... the recognizer
   // writes "Prestige" as "प्रेस्टीज" while the reply says "Prestige", so its
   // own voice can't be told apart; the mic pauses while it speaks instead.
-  function bargeOn() { return cfg.talkOver && !phoneMode() && (!chosenLang.rec || chosenLang.code === "en"); }
+  function bargeOn() { return cfg.talkOver && !phoneMode() && !useCloud() && (!chosenLang.rec || chosenLang.code === "en"); }
   function startBarge() {
     if (!canListen || !voiceMode || barge || !bargeOn()) return;
     // open: the reply has ended and this same mic now takes the customer's
@@ -1492,13 +1493,13 @@
   function phoneMode() { return sttOn && listenPref !== "chrome" && (MOBILE || !SR || listenPref === "whisper"); }
   var recorder = null; // { ctx, stream, node, chunks: [{ t, data, rms, ms }], rate }
   function startRecorder() {
-    if (!sttOn || recorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (!(sttOn || useCloud()) || recorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
     // The audio engine is made right away, inside the tap: iPhones only let a tap start audio.
     var AC = window.AudioContext || window.webkitAudioContext, ctx;
     try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); }
     if (ctx.resume) ctx.resume();
     var r = recorder = { chunks: [], rate: ctx.sampleRate, ctx: ctx, stream: null, node: null };
-    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (stream) {
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: !useCloud(), channelCount: 1 } }).then(function (stream) {
       if (recorder !== r) { stream.getTracks().forEach(function (k) { k.stop(); }); return; }
       var node = ctx.createScriptProcessor(2048, 1, 1); // about 1/8 s at 16 kHz
       node.onaudioprocess = function (e) {
@@ -1508,6 +1509,7 @@
         r.chunks.push(c);
         while (r.chunks.length && r.chunks[0].t < now - 60000) r.chunks.shift();
         if (phone) phoneHears(c);
+        if (cloud && cloud.sending) cloud.feed(c.data, r.rate, c.rms);
       };
       var src = ctx.createMediaStreamSource(stream);
       src.connect(node);
@@ -1825,7 +1827,217 @@
   // until turnEnder says they've finished. Chrome stops its recognizer on its
   // own now and then; it's restarted at once and the words kept.
   var listening = null; // { finish(), cancel() } while the mic is taking the customer's turn
+  // ---------- listening with ElevenLabs Scribe (when the server offers it) ----------
+  // The page records the mic itself (with the device's echo cancellation) and
+  // streams it to Scribe, which writes the words as they're spoken, detects
+  // the language and predicts when the customer has finished: no browser
+  // recognizer restarts, any language, any phone. One connection serves the
+  // whole conversation; audio is sent only while it's the customer's turn
+  // (Scribe bills the audio it gets). Anything wrong: Chrome's recognizer listens instead.
+  var cloudOn = false, cloudBroken = false, cloud = null, cloudDrops = [];
+  // How loud the customer's voice must be for the gate to open (RMS, gain control off); learned per customer.
+  var nearOpen = 0.008;
+  var ISO = { en: "english", eng: "english", hi: "hindi", hin: "hindi", bn: "bengali", ben: "bengali", ta: "tamil", tam: "tamil", te: "telugu", tel: "telugu", mr: "marathi", mar: "marathi", gu: "gujarati", guj: "gujarati", kn: "kannada", kan: "kannada", ml: "malayalam", mal: "malayalam" };
+  var SCRIBE_RATES = [8000, 16000, 22050, 24000, 44100, 48000];
+  function useCloud() { return cloudOn && !cloudBroken && !!window.WebSocket && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+  function closeCloud() {
+    var c = cloud;
+    cloud = null;
+    if (!c) return;
+    clearInterval(c.keep);
+    c.sending = false; c.onMessage = null; c.onFail = null;
+    try { if (c.ws) c.ws.close(); } catch (e) {}
+  }
+  function openCloud() {
+    if (cloud && cloud.ws && cloud.ws.readyState === 1) return Promise.resolve(cloud);
+    if (cloud && cloud.opening) return cloud.opening;
+    var c = cloud = { ws: null, sending: false, pcm: [], pcmLen: 0, lastSent: 0, rate: 16000, onMessage: null, onFail: null };
+    function send(int16, commit) {
+      if (!c.ws || c.ws.readyState !== 1) return;
+      var bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength), bin = "";
+      for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      c.ws.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: btoa(bin), commit: !!commit, sample_rate: c.rate }));
+      c.lastSent = Date.now();
+    }
+    // Mic audio in (Float32 at the recorder's rate), 16-bit PCM out about every
+    // quarter second, through the near-voice gate: Scribe gets the customer's
+    // voice and silence in place of everything else, so people talking across
+    // the room never become a question. (Measured in an office with the
+    // device's gain control off: a voice near the laptop 0.012-0.03, a
+    // conversation across the room mostly under 0.008 with short peaks.)
+    // The gate opens on three loud chunks in a row (about 0.4 s), sends the
+    // half second before it too so the first word isn't cut, and closes after
+    // about 0.9 s of quiet. After each turn it learns how loud this customer is.
+    c.feed = function (data, rate, rms) {
+      var step = rate === c.rate ? 1 : rate / c.rate;
+      var n = Math.floor(data.length / step), out = new Int16Array(n);
+      for (var i = 0; i < n; i++) { var v = Math.max(-1, Math.min(1, data[Math.floor(i * step)])); out[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+      var g = c.gate, push = function (x) { c.pcm.push(x); c.pcmLen += x.length; };
+      if (!g.open) {
+        g.run = rms >= nearOpen ? g.run + 1 : 0;
+        g.pre.push(out);
+        if (g.pre.length > 4) g.pre.shift();
+        if (g.run >= 3) { g.open = true; g.quiet = 0; g.pre.forEach(push); g.pre = []; }
+        else {
+          push(new Int16Array(n));
+          // Someone is talking but never loud enough: say how to be heard.
+          if (rms >= 0.003) g.faint += n / c.rate;
+        }
+      } else {
+        push(out);
+        if (rms >= nearOpen * 0.45) { g.quiet = 0; g.levels.push(rms); } else if (++g.quiet > 7) { g.open = false; g.run = 0; }
+      }
+      if (c.pcmLen >= c.rate / 4) c.flush(false);
+    };
+    c.gate = { open: false, run: 0, quiet: 0, pre: [], levels: [], faint: 0 };
+    c.flush = function (commit) {
+      var all = new Int16Array(c.pcmLen), at = 0;
+      c.pcm.forEach(function (x) { all.set(x, at); at += x.length; });
+      c.pcm = []; c.pcmLen = 0;
+      send(all.length ? all : new Int16Array(160), commit);
+    };
+    var rate = recorder ? recorder.rate : 16000;
+    c.rate = SCRIBE_RATES.indexOf(rate) >= 0 ? rate : 16000;
+    c.opening = fetch(cfg.server + "/api/listen/token", { method: "POST" }).then(function (r) {
+      if (!r.ok) throw new Error("token " + r.status);
+      return r.json();
+    }).then(function (j) {
+      return new Promise(function (ok, bad) {
+        var url = j.url + "&token=" + encodeURIComponent(j.token) + "&audio_format=pcm_" + c.rate + (chosenLang.code !== "auto" ? "&language_code=" + chosenLang.code : "");
+        var ws = c.ws = new WebSocket(url), started = false;
+        var t = setTimeout(function () { bad(new Error("no session")); try { ws.close(); } catch (e) {} }, 7000);
+        ws.onmessage = function (e) {
+          var m;
+          try { m = JSON.parse(e.data); } catch (err) { return; }
+          var type = m.message_type || "";
+          if (type === "session_started") { started = true; clearTimeout(t); return ok(c); }
+          // Not fatal: a commit with no speech in it, or commits too close together.
+          if (type === "insufficient_audio_activity" || type === "commit_throttled" || type === "warning") return;
+          if (/error|exceeded|terms|limited|overflow|exhausted/.test(type)) {
+            if (window.console) console.warn("Scribe:", type, m.error || "");
+            // The account can't listen (key, credit, terms, limits): Chrome's recognizer from now on.
+            if (/auth|quota|terms|rate_limited|exhausted/.test(type)) cloudBroken = true;
+            if (c.onFail) c.onFail(type);
+            try { ws.close(); } catch (err) {}
+            return;
+          }
+          if (c.onMessage) c.onMessage(m);
+        };
+        ws.onerror = function () { clearTimeout(t); if (!started) bad(new Error("socket")); };
+        ws.onclose = function () { clearTimeout(t); if (cloud === c) cloud = null; clearInterval(c.keep); if (started && c.onFail) c.onFail("closed"); };
+      });
+    });
+    // While the assistant speaks nothing is sent; Scribe closes a quiet
+    // connection after 15 s, so a tenth of a second of silence keeps it open.
+    c.keep = setInterval(function () { if (!c.sending && c.ws && c.ws.readyState === 1 && Date.now() - c.lastSent > 9000) send(new Int16Array(c.rate / 10), false); }, 3000);
+    return c.opening;
+  }
+  function listenCloud(tries) {
+    if (!voiceMode) return;
+    if (busy) {
+      if ((tries || 0) < 60) { setStatus("One moment…"); setTimeout(function () { listen((tries || 0) + 1); }, 150); }
+      return;
+    }
+    stopSpeaking();
+    stopBarge();
+    if (!recorder) startRecorder();
+    var turn = { done: false, partial: "", idle: null, safety: null, c: null };
+    listening = {
+      cloud: turn,
+      // Tapping the mic: "I'm done" (or put the mic away if nothing was said).
+      // A stray word left in the box from a while ago doesn't stop the mic going off.
+      finish: function () { if (turn.partial && turn.c && Date.now() - turn.partialAt < 2500) return turn.c.flush(true); close(); input.value = ""; setVoiceMode(false); },
+      cancel: function () { close(); },
+    };
+    micBtn.classList.add("live");
+    setStatus("Starting the mic…");
+    setMood("listen");
+    function close() {
+      turn.done = true;
+      clearTimeout(turn.idle); clearTimeout(turn.safety); clearTimeout(turn.pendingT); clearInterval(turn.faintT);
+      if (turn.c) { turn.c.sending = false; turn.c.onMessage = null; turn.c.onFail = null; }
+      if (listening && listening.cloud === turn) listening = null;
+    }
+    function finish(text) {
+      if (turn.done) return;
+      // This customer's speaking level: the gate opens at a bit under half of it from now on.
+      var lv = turn.c ? turn.c.gate.levels.slice().sort(function (x, y) { return x - y; }) : [];
+      if (lv.length >= 4) nearOpen = Math.max(0.005, Math.min(0.02, lv[Math.floor(lv.length / 2)] * 0.45));
+      close();
+      input.value = "";
+      silentRetries = 0;
+      lastTurn = { text: text };
+      send(text, "voice");
+    }
+    function fallBack() {
+      if (turn.done) return;
+      close();
+      cloudBroken = true;
+      if (voiceMode) listen();
+    }
+    turn.idle = setTimeout(function () {
+      if (turn.done || turn.partial) return;
+      close();
+      setVoiceMode(false);
+      setStatus("The mic went to sleep after a quiet minute. Tap it to talk again.");
+    }, 60000);
+    openCloud().then(function (c) {
+      if (turn.done) return;
+      turn.c = c;
+      c.pcm = []; c.pcmLen = 0;
+      c.gate = { open: false, run: 0, quiet: 0, pre: [], levels: [], faint: 0 };
+      c.sending = true;
+      turn.faintT = setInterval(function () {
+        if (!turn.done && !turn.partial && c.gate.faint > 4) { c.gate.faint = 0; setStatus("Listening… if you're speaking, come a little closer to the mic"); }
+      }, 1000);
+      setStatus("Listening… take your time");
+      // A dropped connection reopens; dropping again and again means Chrome's recognizer is safer.
+      c.onFail = function (why) {
+        cloudDrops = cloudDrops.filter(function (t) { return t > Date.now() - 60000; }).concat(Date.now());
+        if (why === "closed" && !cloudBroken && cloudDrops.length < 3) { close(); if (voiceMode) listen(); } else fallBack();
+      };
+      c.onMessage = function (m) {
+        if (turn.done) return;
+        var type = m.message_type;
+        if (type === "partial_transcript") {
+          turn.partial = (m.text || "").trim();
+          turn.partialAt = Date.now();
+          input.value = turn.partial;
+          if (turn.partial) {
+            setStatus("Listening… go on");
+            clearTimeout(turn.idle);
+            // Scribe commits by itself when they've finished; if it hasn't 3 s
+            // after the words stopped changing, ask it to.
+            clearTimeout(turn.safety);
+            turn.safety = setTimeout(function () {
+              if (turn.done || !turn.c) return;
+              turn.c.flush(true);
+              // Nothing came of it (a stray "hmm" from across the room): clear the box and keep listening.
+              var was = turn.partial;
+              turn.safety = setTimeout(function () {
+                if (turn.done || turn.partial !== was) return;
+                turn.partial = ""; input.value = "";
+                setStatus("Listening… take your time");
+              }, 1500);
+            }, 3000);
+          }
+          return;
+        }
+        if (type === "committed_transcript_with_timestamps" || type === "committed_transcript") {
+          var text = (m.text || "").trim();
+          if (m.language_code) heardLang = ISO[String(m.language_code).toLowerCase()] || "";
+          if (!text) return;
+          // The plain version can come just before the one with the language: wait a moment for it.
+          if (type === "committed_transcript") { clearTimeout(turn.pendingT); turn.pendingT = setTimeout(function () { finish(text); }, 300); return; }
+          clearTimeout(turn.pendingT);
+          finish(text);
+        }
+      };
+    }).catch(fallBack);
+  }
+
   function listen(tries) {
+    if (useCloud()) return listenCloud(tries);
     if (phoneMode()) return listenPhone();
     if (!canListen || !voiceMode) return;
     // An answer is still arriving: wait for it rather than leave a lit mic that isn't listening.
@@ -1965,6 +2177,7 @@
     else { cancelPhone(); stopRecorder(); }
     if (!on) {
       if (!busy) setMood("");
+      closeCloud();
       if (listening) listening.cancel();
       if (recognition) { recognition.onend = recognition.onresult = null; try { recognition.abort(); } catch (e) {} recognition = null; }
       stopBarge();
