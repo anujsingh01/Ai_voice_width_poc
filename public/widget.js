@@ -2025,9 +2025,21 @@
     while (n + 1 < norm.length && pairs[norm[n] + " " + norm[n + 1]]) n++;
     return n >= 2 ? raw.slice(n + 1).join(" ") : String(text).trim();
   }
+  // What the mic heard while a turn was being judged, as one message: the
+  // finished words (each turn once; Scribe sends it with and without
+  // timestamps), or else the words still coming.
+  function heldTurn(held) {
+    var done = [], partial = "";
+    (held || []).forEach(function (m) {
+      var t = (m.text || "").trim();
+      if (/^committed_transcript/.test(m.message_type)) { if (t && done[done.length - 1] !== t) done.push(t); partial = ""; }
+      else partial = t;
+    });
+    return done.length ? { message_type: "committed_transcript", text: done.join(" ") } : partial ? { message_type: "partial_transcript", text: partial } : null;
+  }
   function startCloudBarge(me) {
     if (!voiceMode || !cloudBargeOn()) return;
-    var w = cloudWatch = { me: me, c: null, handler: null };
+    var w = cloudWatch = { me: me, c: null, handler: null, held: [] };
     openCloud().then(function (c) {
       if (cloudWatch !== w || current !== me || !voiceMode) return;
       w.c = c;
@@ -2039,6 +2051,10 @@
         if (cloudWatch !== w || current !== me) return;
         var t = (m.text || "").trim(), type = m.message_type, done = /^committed_transcript/.test(type);
         if (!t || !(done || type === "partial_transcript")) return;
+        // The server hasn't said yet whether the turn just sent was meant for the
+        // assistant: hold this. Cutting in now would stitch other people's talk
+        // onto it and send it again and again while they keep talking.
+        if (!me.ready()) { w.held.push(m); return; }
         var reply = me.text();
         if (!isCustomer(t, reply)) return; // its own voice coming back
         // Nothing of the answer heard yet and it was only just sent: they hadn't finished.
@@ -2485,6 +2501,8 @@
         if (!cutOff) report("interrupted");
       },
       mute: function () { shouldSpeak = false; if (streamDone && current === me) current = null; },
+      // The server has said whether these words were meant for the assistant.
+      ready: function () { return goAhead || !!full || stopped; },
     };
     current = me;
     if (mode === "voice") { if (cloudBargeOn()) startCloudBarge(me); else startBarge(); }
@@ -2549,6 +2567,16 @@
       }
     }
 
+    function keepOnly(words) {
+      words = words.trim();
+      if (!words || words === text) return;
+      for (var i = history.length - 1; i >= 0; i--) if (history[i].role === "user") { if (history[i].content === text) history[i].content = words; break; }
+      save();
+      if (userEl) userEl.innerHTML = esc(words);
+      if (lastTurn && lastTurn.text === text) lastTurn.text = words;
+      text = words;
+      turnLevel = 0; // others were talking over them: not a clean measure of their voice
+    }
     // The words were meant for the assistant: this is the customer's voice level.
     function confirmed() {
       if (goAhead && !turnLevel) return;
@@ -2556,11 +2584,24 @@
       notForMeRun = 0;
       if (turnLevel) { customerLevel = turnLevel; nearOpen = Math.max(0.005, Math.min(0.02, turnLevel * 0.45)); turnLevel = 0; }
       if (ackWaiting) { ackWaiting = false; sayAck(); }
+      // What the mic heard while the server was deciding: a reply to this turn can be cut into now.
+      var w = cloudWatch;
+      if (w && w.me === me && w.held.length) { var h = heldTurn(w.held); w.held = []; if (h && w.handler) w.handler(h); }
     }
     function take(piece) {
       raw += piece;
       // \u0018: someone else talking nearby, not the customer: no answer.
       if (raw.indexOf("\u0018") >= 0) { notForMe = true; stopped = true; raw = raw.replace(/\u0018/g, ""); return; }
+      // \u0012<words>\u0011: their question was inside other people's talk; only
+      // those words are answered, shown and remembered.
+      var q = raw.indexOf("\u0012");
+      if (q >= 0) {
+        var qe = raw.indexOf("\u0011", q);
+        if (qe < 0) return; // the rest of it is still on its way
+        keepOnly(raw.slice(q + 1, qe));
+        raw = raw.slice(0, q) + raw.slice(qe + 1);
+        confirmed();
+      }
       // \u0011: meant for the assistant; the answer is being written.
       if (raw.indexOf("\u0011") >= 0) { raw = raw.replace(/\u0011/g, ""); confirmed(); }
       // \u0007: the free questions are used up; ask for a WhatsApp number.
@@ -2627,9 +2668,19 @@
         setVoiceMode(false);
         setStatus("There's a lot of talking nearby, so I've stopped listening. Tap the mic when you want to ask me something.");
       } else if (voiceMode) {
+        // What the mic heard while the server was deciding is a turn of its own:
+        // finished words are asked now, words still coming carry on as the next turn.
+        var w = cloudWatch && cloudWatch.me === me ? cloudWatch : null, h = w ? heldTurn(w.held) : null;
         // Still talking: carry on with the same connection, but their loudness isn't the customer's.
-        if (cloudWatch && cloudWatch.me === me) { if (cloudWatch.c) cloudWatch.c.gate.levels = []; cloudKeepGate = true; stopCloudWatch(true); }
-        if (!listening) listen();
+        if (w) { if (w.c) w.c.gate.levels = []; cloudKeepGate = true; stopCloudWatch(true); }
+        if (h && h.message_type === "committed_transcript") {
+          lastWordsAt = Date.now();
+          lastTurn = { text: h.text };
+          send(h.text, "voice");
+        } else {
+          if (!listening) listen();
+          if (h) input.value = h.text;
+        }
       }
       return;
     }

@@ -246,11 +246,12 @@ async function handleChat(req, res) {
   // The script the customer typed in: a Malayalam question with English
   // product words ("electric iron") was sometimes answered in Manglish.
   const wrote = !spoken && scriptOf(last.content);
-  const asked = last.content; // the customer's own words, before the page note below
+  let asked = last.content; // the customer's own words, before the page note below
   // "Talk to me in Tamil" typed in English letters: their choice of language wins.
   const namedLanguage = messages.some((m) => m.role === "user" && /\b(hindi|tamil|telugu|bengali|bangla|marathi|gujarati|kannada|malayalam|english)\b/i.test(String(m.content)));
   const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
-  if (page?.kind === "product") last.content = `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)\n${last.content}`;
+  const pageNote = page?.kind === "product" ? `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)` : "";
+  if (pageNote) last.content = `${pageNote}\n${last.content}`;
 
   const spend = usage.monthSpend;
   if (spend >= monthlyBudget()) {
@@ -320,6 +321,17 @@ async function handleChat(req, res) {
     if (process.env.DEBUG) console.log(`not for me (${asked.split(/\s+/).length} words, not shown)`);
     return res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" }).end((body.turnCheck ? "\u0006" : "") + "\u0018");
   }
+  // Voice: their question caught inside other people's talk ("...WhatsApp pe
+  // aana chahiye. Need a pressure cooker for four people. Priya. Account
+  // ka..."): only the words said to the assistant are answered. "\u0012<words>\u0011"
+  // tells the widget, which shows and remembers just those words.
+  const mine = body.mode === "voice" && plan?.said ? cleanedQuestion(plan.said, asked) : "";
+  if (mine) {
+    if (process.env.DEBUG) console.log(`kept ${mine.split(/\s+/).length} of ${asked.split(/\s+/).length} words as the question`);
+    asked = mine;
+    last.content = pageNote ? `${pageNote}\n${mine}` : mine;
+  }
+  const goAhead = body.mode === "voice" ? (mine ? `\u0012${mine}\u0011` : "\u0011") : "";
   if (!gate.internal) verify.count({ ...who, phone: gate.phone });
   // Gas only: every cookware search leaves out what works on induction, and
   // when the planner ran none ("don't suggest induction ones"), the last
@@ -395,7 +407,7 @@ async function handleChat(req, res) {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
     usage.ready({ visitor, mode: voice ? "voice" : "text", firstMs: Date.now() - started, stage: plan?.stage, style });
     if (process.env.DEBUG) console.log(`ready answer: ${JSON.stringify(qKey)}`);
-    return res.end((body.turnCheck ? "\u0006" : "") + stored);
+    return res.end((body.turnCheck ? "\u0006" : "") + goAhead + stored);
   }
   if (answerKey) {
     // Keep what was sent, and store it if the answer finished normally from
@@ -406,7 +418,7 @@ async function handleChat(req, res) {
     res.write = (chunk, ...rest) => ((out += chunk ?? ""), write(chunk, ...rest));
     res.end = (chunk, ...rest) => {
       if (typeof chunk === "string") out += chunk;
-      const text = out.replace(/^[\u0006\u0011]+/, "");
+      const text = out.replace(/^\u0006?(\u0012[^\u0011]*)?\u0011?/, "");
       const failed = /Sorry, I'm having trouble|Sorry, I can't help|I lost my connection there/.test(text) || text.includes("\u001f");
       if (!res.usedTools && !failed && !gone.signal.aborted && text.trim().length > 20) answers.set(answerKey, inputs, text);
       return end(chunk, ...rest);
@@ -437,7 +449,7 @@ async function handleChat(req, res) {
   if (body.turnCheck) res.write("\u0006");
   // Voice: "\u0011" says the question was meant for the assistant, so the
   // widget may say "one second" while the answer is written.
-  if (voice) res.write("\u0011");
+  if (goAhead) res.write(goAhead);
 
   const log = (model, u) => usage.message({ visitor, tier, model, mode: body.mode === "voice" ? "voice" : "text", usage: u, firstMs, totalMs: Date.now() - started, stage: plan?.stage, style });
   if (mode() === "demo") {
@@ -609,6 +621,13 @@ const modelKey = (title) => tokenize(title.replace(/\([^)]*\)/g, " ")).filter((t
 // is a new request).
 const STRONG_REF = /\b(this|this one|that one|that product|same one|the one you|you (just )?(suggested|showed|recommended|mentioned)|previous (one|product)|earlier one|first one|the product you|yeh|yahi|isme|iska|iski|iske|isse|wahi)\b|यह|इसका|इसकी|इसमें/i;
 const PRODUCT_TALK = /\b(induction|gas|stove|burner|steel|alumin[iu]um|anodi[sz]ed|non-?stick|litre|liter|ltr|warranty|guarantee|price|cost|kitna|kitne|kitni|discount|offer|size|weight|colou?r|lid|whistle|gasket|base|handle|dishwasher|capacity|cooker|kadai|kadhai|tawa|pan|mixer|grinder|jar|watts?|kettle|deliver|delivery|cart|buy|order|cod|return)\b|इंडक्शन|गैस|कुकर|कीमत|दाम|लीटर|वारंटी|स्टील/i;
+// The planner's "said" (the words meant for the assistant) only if every word
+// of it is in what was heard and it is clearly shorter: never words it made up.
+function cleanedQuestion(said, heard) {
+  const words = (t) => String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const w = words(said), have = new Set(words(heard));
+  return w.length && w.every((x) => have.has(x)) && said.length < heard.length * 0.9 ? said.replace(/[\u0000-\u001f]/g, " ").trim() : "";
+}
 const WEAK_REF = /\b(it|its|it's|that|woh|wo|uska|uski|usme)\b|वह|वो|उस/i;
 const SETS_REQUIREMENT = /\b(only|not|don'?t|do not|without|no|never|nahi|mat)\b|नहीं|सिर्फ/i;
 // Gas only, induction ruled out, anywhere in the chat: it stays until they change it.

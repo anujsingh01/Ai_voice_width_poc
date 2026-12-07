@@ -269,6 +269,8 @@
   // how long it takes to say so or to say "go ahead" ("\u0011") on voice turns.
   T.notForMe = function () { return false; };
   T.planMs = 0;
+  // Their question inside other people's talk: the words the planner keeps.
+  T.mine = function () { return null; };
   T.notDone = function (text) { return /\b(for my|and|aur)\s*$/i.test(text); };
   var realFetch = window.fetch.bind(window);
   var json = function (o) { return new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } }); };
@@ -309,7 +311,9 @@
           await sleep(T.planMs);
           if (stopped) return;
           if (T.notForMe(last) && !body.forMe) { c.enqueue(enc.encode("\u0018")); return c.close(); }
-          c.enqueue(enc.encode("\u0011"));
+          var mine = T.mine(last);
+          c.enqueue(enc.encode(mine ? "\u0012" + mine + "\u0011" : "\u0011"));
+          if (mine) last = mine; // the server answers only their words
         }
         await sleep(T.thinkMs);
         var text = T.reply(last), parts = text.match(/.{1,12}/g);
@@ -1070,6 +1074,41 @@ var SCENARIOS = {
     await T.scribeSay("what about the steel one", "eng", 220, 0.04);
     var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
     return [calls === 2 && ok && T.asked()[1] === "what about the steel one", "calls before the customer " + calls + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeMixedQuestion: { what: "The customer's question is caught in the middle of someone else's phone call: only their words are answered, shown and remembered", run: async function () {
+    T.mine = function (q) { return /whatsapp/.test(q) && /kettle/.test(q) ? "I need a kettle" : null; };
+    T.reply = function (q) { return /^I need a kettle$/.test(q) ? "The Prestige electric kettle is 1,200 rupees. Want to see it?" : "Wrong question: " + q; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("free account ko bhi whatsapp pe aana chahiye I need a kettle priya account ka");
+    var ok = await T.cloudBack(1, 20000);
+    var bubbles = [].slice.call(T.root().querySelectorAll(".m.user")).map(function (b) { return b.textContent; });
+    var a = T.history().filter(function (m) { return m.role === "assistant"; })[0] || {};
+    return [ok && JSON.stringify(T.asked()) === '["I need a kettle"]' && JSON.stringify(bubbles) === '["I need a kettle"]' && /kettle is/.test(a.content || ""), "asked " + JSON.stringify(T.asked()) + ", shown " + JSON.stringify(bubbles) + ", answer " + JSON.stringify((a.content || "").slice(0, 60))];
+  } },
+  scribeRoomNoResend: { what: "People nearby keep talking while their first words are being judged: the next words are their own turn, not stitched onto the first and sent again", run: async function () {
+    T.notForMe = function (q) { return /office/.test(q); };
+    T.planMs = 2500;
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("main office se nikal raha hoon");
+    await T.until(function () { return T.calls.length >= 1; }, 6000);
+    await T.scribeSay("office mein meeting hai paanch baje");
+    await T.until(function () { return T.calls.length >= 2; }, 10000);
+    await T.sleep(3500);
+    var texts = T.calls.map(function (c) { return c.text; });
+    return [JSON.stringify(texts) === '["main office se nikal raha hoon","office mein meeting hai paanch baje"]' && T.asked().length === 0, "sent " + JSON.stringify(texts) + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeCutOff: { what: "Scribe: the customer carries on while the first half is still being judged: both halves become one question", run: async function () {
+    T.planMs = 3000;
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I want a cooker");
+    await T.until(function () { return T.calls.length >= 1; }, 6000);
+    await T.scribeSay("for six people");
+    var ok = await T.until(function () { return T.asked().some(function (a) { return /cooker for six people/.test(a); }); }, 14000);
+    await T.cloudBack(1, 15000);
+    return [ok && T.asked().length === 1, "asked " + JSON.stringify(T.asked())];
   } },
   threeTurns: { what: "Three questions in a row, each answered and read out", run: async function () {
     await T.startVoice();
