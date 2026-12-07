@@ -889,6 +889,21 @@
       chipsEl.appendChild(b);
     });
   }
+  // Words taken for someone else's: one tap sends them after all.
+  var forMeNext = false;
+  function showThatWasMe(text) {
+    chipsEl.innerHTML = "";
+    var b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = "That was me: \u201c" + (text.length > 40 ? text.slice(0, 40) + "\u2026" : text) + "\u201d";
+    b.onclick = function () {
+      chipsEl.innerHTML = "";
+      if (listening && listening.cancel) listening.cancel();
+      forMeNext = true;
+      send(text, voiceMode ? "voice" : "text");
+    };
+    chipsEl.appendChild(b);
+  }
   function renderChips() {
     chipsEl.innerHTML = "";
     // A product page starts a new topic even after an earlier chat.
@@ -1887,6 +1902,10 @@
   var cloudOn = false, cloudBroken = false, cloud = null, cloudDrops = [];
   // How loud the customer's voice must be for the gate to open (RMS, gain control off); learned per customer.
   var nearOpen = 0.008;
+  // The customer's own speaking level, learnt only from turns that were
+  // answered (pendingLevel: the turn just sent, until the server says it was
+  // meant for the assistant). Someone else talking nearby doesn't teach it.
+  var customerLevel = 0, pendingLevel = 0, notForMeRun = 0;
   var ISO = { en: "english", eng: "english", hi: "hindi", hin: "hindi", bn: "bengali", ben: "bengali", ta: "tamil", tam: "tamil", te: "telugu", tel: "telugu", mr: "marathi", mar: "marathi", gu: "gujarati", guj: "gujarati", kn: "kannada", kan: "kannada", ml: "malayalam", mal: "malayalam" };
   var SCRIBE_RATES = [8000, 16000, 22050, 24000, 44100, 48000];
   function useCloud() { return cloudOn && !cloudBroken && !!window.WebSocket && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
@@ -2112,9 +2131,10 @@
       // They carried on after their question went off: the two halves are one question.
       if (cloudPrefix) { text = cloudPrefix + " " + text; cloudPrefix = ""; }
       lastWordsAt = turn.partialAt || Date.now();
-      // This customer's speaking level: the gate opens at a bit under half of it from now on.
+      // How loud this turn was: learnt as the customer's level once the answer
+      // shows it was meant for the assistant (send()).
       var lv = turn.c ? turn.c.gate.levels.slice().sort(function (x, y) { return x - y; }) : [];
-      if (lv.length >= 4) nearOpen = Math.max(0.005, Math.min(0.02, lv[Math.floor(lv.length / 2)] * 0.45));
+      pendingLevel = lv.length >= 4 ? lv[Math.floor(lv.length / 2)] : 0;
       close();
       input.value = "";
       silentRetries = 0;
@@ -2328,7 +2348,8 @@
     voiceMode = on;
     if (micBtn) micBtn.classList.toggle("live", on);
     panel.classList.toggle("voice", on);
-    if (on) startRecorder();
+    // The mic turned on (a tap): a fresh start for "lots of talking nearby".
+    if (on) { notForMeRun = 0; startRecorder(); }
     else { cancelPhone(); stopRecorder(); }
     if (!on) {
       if (!busy) setMood("");
@@ -2403,6 +2424,8 @@
   async function send(text, mode, ready) {
     text = text.trim();
     if (!text || busy) { if (ready) ready.drop(); return; }
+    var forMe = forMeNext;
+    forMeNext = false;
     busy = true;
     sendBtn.disabled = true;
     chipsEl.innerHTML = "";
@@ -2422,13 +2445,14 @@
 
     var shouldSpeak = mode === "voice" || speakReplies;
     // The reply text, then optionally \u001e + JSON product cards at the very end.
-    var raw = "", full = "", found = null, gated = false, failed = false, spokenUpTo = 0, spokenBefore = "", streamDone = false, stopped = false, joined = false, sentAt = Date.now();
+    var raw = "", full = "", found = null, gated = false, failed = false, goAhead = mode !== "voice", notForMe = false, ackWaiting = false, turnLevel = mode === "voice" ? pendingLevel : 0, spokenUpTo = 0, spokenBefore = "", streamDone = false, stopped = false, joined = false, sentAt = Date.now();
     var aborter = ready ? ready.aborter : window.AbortController ? new AbortController() : null;
     // Timing for the pilot report (voice turns): when the customer's last word
     // was heard (Scribe tells us; otherwise unknown), when the question went
     // off, when the first sound came back, and whether they cut in.
     var clock = mode === "voice" ? { said: lastWordsAt && Date.now() - lastWordsAt < 15000 ? lastWordsAt : 0, sent: Date.now(), sound: 0, stt: sttNow(), cutIn: 0 } : null;
     lastWordsAt = 0;
+    pendingLevel = 0;
     // What has been read out: sentences of `full` as [from, to), finished up
     // to heardTo; the one playing now began at chunkAt.
     var chunks = [], heardTo = 0, chunkAt = 0, reported = false;
@@ -2466,17 +2490,20 @@
     if (mode === "voice") { if (cloudBargeOn()) startCloudBarge(me); else startBarge(); }
     // The answer is slow to start: say "one second" the way a person would.
     var acked = false;
-    var ackTimer = mode === "voice" && shouldSpeak && setTimeout(function () {
+    // Only once the server says the words were meant for the assistant: no
+    // "one second" to someone on a phone call nearby.
+    function sayAck() {
       if (full || stopped || current !== me || ackedLast) { ackedLast = false; return; }
       var a = ackFor(text);
       acked = ackedLast = true;
       spokenBefore += " " + a;
       speak(a, afterSpeech);
-    }, 700);
+    }
+    var ackTimer = mode === "voice" && shouldSpeak && setTimeout(function () { if (goAhead) sayAck(); else ackWaiting = true; }, 700);
     // Still nothing about 2.5 s after that: a holding line, at most twice.
     var holdTimers = mode === "voice" && shouldSpeak ? [3200, 5700].map(function (ms, n) {
       return setTimeout(function () {
-        if (full || stopped || current !== me) return;
+        if (full || stopped || current !== me || !goAhead) return;
         var h = holdFor(text, n);
         spokenBefore += " " + h;
         speak(h, afterSpeech);
@@ -2522,15 +2549,27 @@
       }
     }
 
+    // The words were meant for the assistant: this is the customer's voice level.
+    function confirmed() {
+      if (goAhead && !turnLevel) return;
+      goAhead = true;
+      notForMeRun = 0;
+      if (turnLevel) { customerLevel = turnLevel; nearOpen = Math.max(0.005, Math.min(0.02, turnLevel * 0.45)); turnLevel = 0; }
+      if (ackWaiting) { ackWaiting = false; sayAck(); }
+    }
     function take(piece) {
       raw += piece;
+      // \u0018: someone else talking nearby, not the customer: no answer.
+      if (raw.indexOf("\u0018") >= 0) { notForMe = true; stopped = true; raw = raw.replace(/\u0018/g, ""); return; }
+      // \u0011: meant for the assistant; the answer is being written.
+      if (raw.indexOf("\u0011") >= 0) { raw = raw.replace(/\u0011/g, ""); confirmed(); }
       // \u0007: the free questions are used up; ask for a WhatsApp number.
       if (raw.indexOf("\u0007") >= 0) { gated = true; raw = raw.replace("\u0007", ""); }
       // \u001f: the assistant looked something up; drop what it wrote before.
       var clear = raw.lastIndexOf("\u001f");
       if (clear >= 0) { spokenBefore += " " + full.slice(0, spokenUpTo); raw = raw.slice(clear + 1); spokenUpTo = 0; chunks = []; heardTo = 0; chunkAt = 0; }
       full = raw.split("\u001e")[0];
-      if (full) { clearTimeout(ackTimer); stopHolds(); }
+      if (full) { confirmed(); clearTimeout(ackTimer); stopHolds(); }
       el.innerHTML = md(full);
       if (full && mood !== "talk" && mood !== "sync") setMood("talk");
       msgsEl.scrollTop = msgsEl.scrollHeight;
@@ -2545,7 +2584,7 @@
         var res = await fetch(cfg.server + "/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined, focus: focusUrl() }),
+          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined, focus: focusUrl(), forMe: forMe || undefined }),
           signal: aborter ? aborter.signal : undefined,
         });
         if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; }
@@ -2566,6 +2605,34 @@
       else if (!stopped) { full = "Sorry, I couldn't connect. Please check your internet and try again."; failed = true; }
     }
 
+    if (notForMe) {
+      // Not the customer: take the words back, answer nothing, keep listening.
+      // They can still send them with "That was me".
+      reported = true;
+      clearTimeout(ackTimer);
+      stopHolds();
+      el.remove();
+      userEl.remove();
+      if (history.length && history[history.length - 1].role === "user") history.pop();
+      save();
+      busy = false;
+      if (current === me) current = null;
+      setMood("");
+      // Quieter than the customer: the gate rises above that voice.
+      if (turnLevel && customerLevel && turnLevel < customerLevel * 0.75) nearOpen = Math.min(customerLevel * 0.6, Math.max(nearOpen, turnLevel * 1.15));
+      showThatWasMe(text);
+      if (++notForMeRun >= 3) {
+        stopCloudWatch();
+        if (listening && listening.cancel) listening.cancel();
+        setVoiceMode(false);
+        setStatus("There's a lot of talking nearby, so I've stopped listening. Tap the mic when you want to ask me something.");
+      } else if (voiceMode) {
+        // Still talking: carry on with the same connection, but their loudness isn't the customer's.
+        if (cloudWatch && cloudWatch.me === me) { if (cloudWatch.c) cloudWatch.c.gate.levels = []; cloudKeepGate = true; stopCloudWatch(true); }
+        if (!listening) listen();
+      }
+      return;
+    }
     if (stopped && joined) {
       // They were cut off mid-sentence: take back this half question and the
       // start of the reply; the whole sentence is sent once they finish.

@@ -88,6 +88,11 @@ export class Usage {
     return true;
   }
 
+  // Voice words that weren't for the assistant (someone else talking nearby): counted, never kept.
+  ignored(visitor) {
+    this.write({ t: Date.now(), type: "ignored", v: ID.test(String(visitor)) ? visitor : "unknown" });
+  }
+
   // A turn that went wrong, with its words (unless FAILURE_TEXT=off), in data/failures/<date>.jsonl.
   failure(e, b) {
     const words = process.env.FAILURE_TEXT === "off" ? {} : { asked: scrub(b.asked), reply: scrub(b.reply), prevAsked: b.prevAsked ? scrub(b.prevAsked) : undefined, prevReply: b.prevReply ? scrub(b.prevReply) : undefined };
@@ -215,6 +220,7 @@ export class Usage {
       medianReplySec: turns.length ? round(median(pick(turns, "replyMs")) / 1000, 2) : null,
       cutInShare: turns.length ? round(turns.filter((e) => e.cutIn).length / turns.length, 4) : null,
       byStt, flags: flagCounts,
+      ignored: events.filter((e) => e.type === "ignored" && e.v !== WARMUP).length,
     };
     const sum = (k) => rows.reduce((s, r) => s + r[k], 0);
     const t = { visitors: sum("visitors"), opened: sum("opened"), chatted: sum("chatted"), messages: sum("messages"), carts: sum("carts"), orders: sum("orders"), askedToVerify: sum("askedToVerify"), codesSent: sum("codesSent"), verified: sum("verified"), onHaiku: sum("onHaiku"), ready: sum("ready"), cost: round(sum("cost"), 2) };

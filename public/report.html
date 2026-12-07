@@ -107,6 +107,7 @@
       add("Answer to first sound", sec(v.medianReplySec), "median, from the question to the first sound");
       add("Voice turns", num(v.turns || 0), Object.keys(v.byStt || {}).map(function (k) { return k + " " + v.byStt[k]; }).join(" · ") || "none yet");
       add("Customer cut in", pct(v.cutInShare), "share of voice turns where they talked over or tapped");
+      add("Room talk ignored", num(v.ignored || 0), "words the mic caught from someone else nearby; not answered, not kept");
       var fl = v.flags || {};
       add("Flagged turns", num(Object.keys(fl).reduce(function (s, k) { return s + fl[k]; }, 0)), Object.keys(fl).map(function (k) { return (FLAG[k] || k) + " " + fl[k]; }).join(" · ") || "none");
       var rows = f.map(function (e) {

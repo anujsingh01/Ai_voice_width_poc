@@ -265,6 +265,10 @@
   // ---- pretend server ----
   T.reply = function () { return "For four people, a 5 litre cooker is right. The Nakshatra Plus 5 litre is 2,100 rupees, 15% off. Do you cook on gas or induction?"; };
   T.thinkMs = 500;
+  // The server's planner: words from someone else in the room ("\u0018"), and
+  // how long it takes to say so or to say "go ahead" ("\u0011") on voice turns.
+  T.notForMe = function () { return false; };
+  T.planMs = 0;
   T.notDone = function (text) { return /\b(for my|and|aur)\s*$/i.test(text); };
   var realFetch = window.fetch.bind(window);
   var json = function (o) { return new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } }); };
@@ -292,7 +296,7 @@
     }
     if (u.indexOf("/api/chat") < 0) return realFetch(url, opts);
     var body = JSON.parse(opts.body), last = body.messages[body.messages.length - 1].content;
-    T.calls.push({ check: !!body.turnCheck, text: last, lang: body.lang, spoken: body.spoken });
+    T.calls.push({ check: !!body.turnCheck, text: last, lang: body.lang, spoken: body.spoken, mode: body.mode, forMe: !!body.forMe });
     var enc = new TextEncoder(), signal = opts.signal, stopped = false;
     var stream = new ReadableStream({
       start: async function (c) {
@@ -301,6 +305,12 @@
         if (stopped) return;
         if (body.turnCheck && T.notDone(last)) { c.enqueue(enc.encode("\u0015")); return c.close(); }
         if (body.turnCheck) c.enqueue(enc.encode("\u0006"));
+        if (body.mode === "voice") {
+          await sleep(T.planMs);
+          if (stopped) return;
+          if (T.notForMe(last) && !body.forMe) { c.enqueue(enc.encode("\u0018")); return c.close(); }
+          c.enqueue(enc.encode("\u0011"));
+        }
         await sleep(T.thinkMs);
         var text = T.reply(last), parts = text.match(/.{1,12}/g);
         for (var i = 0; i < parts.length; i++) { if (stopped) return; c.enqueue(enc.encode(parts[i])); await sleep(40); }
@@ -985,6 +995,81 @@ var SCENARIOS = {
     await T.until(function () { return T.scribe.opened >= 1; }, 4000);
     var url = T.scribe.urls[0] || "";
     return [/language_code=hi\b/.test(url), "url " + url.replace(/^.*\?/, "?")];
+  } },
+  scribeNotForMe: { what: "Someone nearby on a phone call is written down; the server says it wasn't for the assistant: nothing is said (not even \"one second\") or kept, a \"That was me\" chip appears, and the customer's next question is answered", run: async function () {
+    T.notForMe = function (q) { return /policy/.test(q); };
+    T.planMs = 900;
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("sir health policy ke regarding main ek private call tha");
+    await T.until(function () { return T.calls.length >= 1; }, 8000);
+    await T.sleep(2500);
+    var voiced = T.synth.spoken.concat(T.log.filter(function (l) { return /asked for/.test(l); }));
+    var none = T.asked().length === 0 && !T.root().querySelector(".m.user");
+    var chip = [].slice.call(T.root().querySelectorAll(".chip")).some(function (b) { return /That was me/.test(b.textContent); });
+    var listening = await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a kettle");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [!voiced.length && none && chip && listening && ok && JSON.stringify(T.asked()) === '["I need a kettle"]', "voiced " + JSON.stringify(voiced) + ", asked " + JSON.stringify(T.asked()) + ", chip " + chip + ", listening " + listening];
+  } },
+  scribeNotForMeThrice: { what: "Three turns in a row that weren't for the assistant (a long conversation nearby): the mic turns off and says why", run: async function () {
+    T.notForMe = function () { return true; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    for (var i = 0; i < 3; i++) {
+      await T.scribeSay("haan bhai main paanch baje tak nikal jaunga " + ["pakka", "phir", "theek"][i]);
+      await T.until(function () { return T.calls.length >= i + 1; }, 8000);
+      await T.sleep(800);
+    }
+    var off = await T.until(function () { return !T.root().querySelector(".mic").classList.contains("live"); }, 4000);
+    var why = /talking nearby/.test(T.status());
+    // They tap the mic again: one more stray turn doesn't turn it straight off.
+    T.root().querySelector(".mic").click();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("tring tring");
+    await T.until(function () { return T.calls.length >= 4; }, 8000);
+    await T.sleep(1500);
+    var stillOn = T.root().querySelector(".mic").classList.contains("live");
+    return [off && why && stillOn && T.asked().length === 0, "mic off " + off + ", said why " + why + ", on after a tap and one more stray turn " + stillOn + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeThatWasMe: { what: "Words taken for someone else's: tapping \"That was me\" sends them (marked as meant for the assistant) and they're answered", run: async function () {
+    T.notForMe = function (q) { return /policy/.test(q); };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("does the health policy cover my cooker");
+    await T.until(function () { return T.root().querySelector(".chip"); }, 8000);
+    var chip = [].slice.call(T.root().querySelectorAll(".chip")).filter(function (b) { return /That was me/.test(b.textContent); })[0];
+    if (chip) chip.click();
+    var ok = await T.until(function () { return T.answers() >= 1; }, 10000);
+    var last = T.calls[T.calls.length - 1] || {};
+    return [!!chip && ok && last.forMe && JSON.stringify(T.asked()) === '["does the health policy cover my cooker"]', "chip " + !!chip + ", asked " + JSON.stringify(T.asked()) + ", last call " + JSON.stringify(last)];
+  } },
+  scribeLoudRoomNotLearnt: { what: "A loud voice nearby that wasn't for the assistant doesn't set how loud the customer must be: a quieter customer is still heard after it", run: async function () {
+    T.notForMe = function (q) { return /office/.test(q); };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("haan main office se nikal raha hoon abhi", "hin", 220, 0.06);
+    await T.until(function () { return T.calls.length >= 1; }, 8000);
+    await T.sleep(1500);
+    await T.scribeSay("show me a kadai", "eng", 220, 0.015);
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
+    return [ok && JSON.stringify(T.asked()) === '["show me a kadai"]', "asked " + JSON.stringify(T.asked()) + ", calls " + T.calls.length];
+  } },
+  scribeRoomBelowCustomer: { what: "Once the customer's level is known, a quieter voice nearby that wasn't for the assistant raises the gate: the same voice again isn't sent at all, and the customer still is", run: async function () {
+    T.notForMe = function (q) { return /office/.test(q); };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people", "eng", 220, 0.04);
+    await T.cloudBack(1, 20000);
+    await T.scribeSay("haan main office se nikal raha hoon", "hin", 220, 0.025);
+    await T.until(function () { return T.calls.length >= 2; }, 8000);
+    await T.sleep(1500);
+    await T.scribeSay("office mein meeting hai paanch baje", "hin", 220, 0.022);
+    await T.sleep(2500);
+    var calls = T.calls.length;
+    await T.scribeSay("what about the steel one", "eng", 220, 0.04);
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
+    return [calls === 2 && ok && T.asked()[1] === "what about the steel one", "calls before the customer " + calls + ", asked " + JSON.stringify(T.asked())];
   } },
   threeTurns: { what: "Three questions in a row, each answered and read out", run: async function () {
     await T.startVoice();

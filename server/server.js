@@ -293,11 +293,15 @@ async function handleChat(req, res) {
   const named = kindIn(said)?.kind;
   // A message that sets a requirement ("only for gas", "not induction") is a new request, not a question about it.
   const refersBack = (STRONG_REF.test(asked) || (WEAK_REF.test(asked) && !named)) && !WANTS_OTHER.test(asked) && !SETS_REQUIREMENT.test(asked);
-  const focused = typeof body.focus === "string" && refersBack ? index.product(body.focus.split(/[?#]/)[0]) : null;
+  // Voice: long talk with no product word in it may be someone else in the
+  // room ("uske baad jo aapka expert hai..."); it goes to the planner, which
+  // says whether it was meant for the assistant, instead of a shortcut.
+  const longTalk = body.mode === "voice" && asked.split(/\s+/).filter(Boolean).length > 14 && !PRODUCT_TALK.test(asked);
+  const focused = typeof body.focus === "string" && refersBack && !longTalk ? index.product(body.focus.split(/[?#]/)[0]) : null;
   const focusDoc = focused?.kind === "product" && (!named || `${focused.title} ${focused.category}`.toLowerCase().includes(named.label.split(" ").at(-1))) ? focused : null;
   const userText = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
   const gasOnly = GAS_ONLY.test(userText);
-  const fast = focusDoc || gasOnly || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  const fast = focusDoc || gasOnly || longTalk || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
   const plan = focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   // Voice turns sent at a pause: first say whether the customer has finished.
@@ -306,6 +310,15 @@ async function handleChat(req, res) {
     const done = plan?.done !== false;
     if (process.env.DEBUG) console.log(`turn ${done ? "done" : "not finished"}: ${JSON.stringify(last.content)}`);
     if (!done) return res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end("\u0015");
+  }
+  // Voice: words the mic caught from someone else in the room (a phone call
+  // nearby, people talking to each other). "\u0018" tells the widget to drop
+  // them and keep listening. Not answered, not counted as a question, and the
+  // words aren't kept. A customer who taps "That was me" sends forMe: true.
+  if (body.mode === "voice" && plan?.forMe === false && body.forMe !== true) {
+    usage.ignored(visitor);
+    if (process.env.DEBUG) console.log(`not for me (${asked.split(/\s+/).length} words, not shown)`);
+    return res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" }).end((body.turnCheck ? "\u0006" : "") + "\u0018");
   }
   if (!gate.internal) verify.count({ ...who, phone: gate.phone });
   // Gas only: every cookware search leaves out what works on induction, and
@@ -393,7 +406,7 @@ async function handleChat(req, res) {
     res.write = (chunk, ...rest) => ((out += chunk ?? ""), write(chunk, ...rest));
     res.end = (chunk, ...rest) => {
       if (typeof chunk === "string") out += chunk;
-      const text = out.replace(/^\u0006/, "");
+      const text = out.replace(/^[\u0006\u0011]+/, "");
       const failed = /Sorry, I'm having trouble|Sorry, I can't help|I lost my connection there/.test(text) || text.includes("\u001f");
       if (!res.usedTools && !failed && !gone.signal.aborted && text.trim().length > 20) answers.set(answerKey, inputs, text);
       return end(chunk, ...rest);
@@ -422,6 +435,9 @@ async function handleChat(req, res) {
     "X-Accel-Buffering": "no",
   });
   if (body.turnCheck) res.write("\u0006");
+  // Voice: "\u0011" says the question was meant for the assistant, so the
+  // widget may say "one second" while the answer is written.
+  if (voice) res.write("\u0011");
 
   const log = (model, u) => usage.message({ visitor, tier, model, mode: body.mode === "voice" ? "voice" : "text", usage: u, firstMs, totalMs: Date.now() - started, stage: plan?.stage, style });
   if (mode() === "demo") {
@@ -592,6 +608,7 @@ const modelKey = (title) => tokenize(title.replace(/\([^)]*\)/g, " ")).filter((t
 // "its", "that" only when no kind of product is named ("a tawa that I can use"
 // is a new request).
 const STRONG_REF = /\b(this|this one|that one|that product|same one|the one you|you (just )?(suggested|showed|recommended|mentioned)|previous (one|product)|earlier one|first one|the product you|yeh|yahi|isme|iska|iski|iske|isse|wahi)\b|यह|इसका|इसकी|इसमें/i;
+const PRODUCT_TALK = /\b(induction|gas|stove|burner|steel|alumin[iu]um|anodi[sz]ed|non-?stick|litre|liter|ltr|warranty|guarantee|price|cost|kitna|kitne|kitni|discount|offer|size|weight|colou?r|lid|whistle|gasket|base|handle|dishwasher|capacity|cooker|kadai|kadhai|tawa|pan|mixer|grinder|jar|watts?|kettle|deliver|delivery|cart|buy|order|cod|return)\b|इंडक्शन|गैस|कुकर|कीमत|दाम|लीटर|वारंटी|स्टील/i;
 const WEAK_REF = /\b(it|its|it's|that|woh|wo|uska|uski|usme)\b|वह|वो|उस/i;
 const SETS_REQUIREMENT = /\b(only|not|don'?t|do not|without|no|never|nahi|mat)\b|नहीं|सिर्फ/i;
 // Gas only, induction ruled out, anywhere in the chat: it stays until they change it.
