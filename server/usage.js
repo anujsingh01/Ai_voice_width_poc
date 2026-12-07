@@ -2,6 +2,10 @@
 // own numbers: visitors who saw the chat button, who opened it, who chatted,
 // and what each reply cost. One JSON line per event in data/usage/<date>.jsonl.
 // Visitors are a random id the widget makes; no names, no message text.
+// The one exception is data/failures/: voice turns that went wrong (asked
+// again, "no, I said...", an error, a long wait) keep the question and the
+// start of the reply, with numbers and e-mails taken out, for 30 days, so
+// they can be read and fixed. FAILURE_TEXT=off keeps only the flags.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -26,9 +30,16 @@ const day = (t = Date.now()) => new Date(t + 5.5 * 3600e3).toISOString().slice(0
 const ID = /^[a-z0-9]{8,40}$/;
 export const WARMUP = "warmupnightly";
 
+const FLAGS = ["asked_again", "correction", "error", "slow", "cut_in_early", "scribe_off"];
+const KEEP_FAILURES_DAYS = 30;
+// Phone numbers, order numbers, PIN codes and e-mails out of the kept words.
+const scrub = (t) => String(t ?? "").slice(0, 300).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]").replace(/(?:\d[\s-]?){6,}/g, "[number] ").replace(/[\u0000-\u001f]/g, " ").trim();
+const ms = (x) => (Number.isFinite(x) && x >= 0 && x < 120000 ? Math.round(x) : null);
+
 export class Usage {
   constructor(dir) {
     this.dir = dir;
+    this.failDir = path.join(dir, "..", "failures");
     fs.mkdirSync(dir, { recursive: true });
     this.monthKey = day().slice(0, 7);
     const month = this.read(31).filter((e) => e.type === "msg" && day(e.t).startsWith(this.monthKey));
@@ -59,6 +70,46 @@ export class Usage {
       cacheWrite: usage?.cache_creation_input_tokens ?? 0, out: usage?.output_tokens ?? 0,
       cost: Math.round(cost * 1e6) / 1e6, firstMs, totalMs, stage, style,
     });
+  }
+
+  // One voice turn: how long the customer waited from their last word to the
+  // first sound (Scribe knows when they stopped), how long the reply took to
+  // start, which listener heard them, whether they cut in. No words.
+  turn(b) {
+    if (!ID.test(String(b?.visitor))) return false;
+    const flags = (Array.isArray(b.flags) ? b.flags : []).filter((f) => FLAGS.includes(f));
+    const e = {
+      t: Date.now(), type: "turn", v: b.visitor, stt: ["scribe", "chrome", "whisper"].includes(b.stt) ? b.stt : "other",
+      lang: String(b.lang ?? "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 20), waitMs: ms(b.waitMs), detectMs: ms(b.detectMs), replyMs: ms(b.replyMs),
+      acked: !!b.acked, cutIn: !!b.cutIn, flags,
+    };
+    this.write(e);
+    if (flags.length) this.failure(e, b);
+    return true;
+  }
+
+  // A turn that went wrong, with its words (unless FAILURE_TEXT=off), in data/failures/<date>.jsonl.
+  failure(e, b) {
+    const words = process.env.FAILURE_TEXT === "off" ? {} : { asked: scrub(b.asked), reply: scrub(b.reply), prevAsked: b.prevAsked ? scrub(b.prevAsked) : undefined, prevReply: b.prevReply ? scrub(b.prevReply) : undefined };
+    fs.mkdirSync(this.failDir, { recursive: true });
+    fs.appendFile(path.join(this.failDir, `${day(e.t)}.jsonl`), JSON.stringify({ ...e, ...words }) + "\n", (err) => { if (err) console.error("Failure log write failed:", err.message); });
+    // Older than 30 days: deleted (checked once a day).
+    const today = day();
+    if (this.prunedOn === today) return;
+    this.prunedOn = today;
+    const oldest = day(Date.now() - KEEP_FAILURES_DAYS * 86400e3);
+    for (const f of fs.readdirSync(this.failDir)) if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f) && f.slice(0, 10) < oldest) fs.rmSync(path.join(this.failDir, f), { force: true });
+  }
+
+  failures(days, limit = 60) {
+    const out = [];
+    for (let i = 0; i < Math.min(days, KEEP_FAILURES_DAYS); i++) {
+      const file = path.join(this.failDir, `${day(Date.now() - i * 86400e3)}.jsonl`);
+      if (!fs.existsSync(file)) continue;
+      const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).reverse();
+      for (const line of lines) { try { out.push(JSON.parse(line)); } catch {} if (out.length >= limit) return out; }
+    }
+    return out;
   }
 
   // The WhatsApp number check: "gate" (asked to verify), "otp" (code sent),
@@ -149,12 +200,28 @@ export class Usage {
       chatted: funnel.chatted.size, recommended: funnel.recommended.size, readyToBuy: funnel.ready.size,
       addedToCart: [...funnel.carted].filter((v) => funnel.chatted.has(v)).length, byStyle,
     };
+    // Voice turns: the wait the customer heard, measured in their browser.
+    const turns = events.filter((e) => e.type === "turn" && e.v !== WARMUP);
+    const pick = (list, k) => list.map((e) => e[k]).filter((x) => x != null);
+    const flagCounts = {};
+    for (const e of turns) for (const f of e.flags ?? []) flagCounts[f] = (flagCounts[f] ?? 0) + 1;
+    const byStt = {};
+    for (const e of turns) byStt[e.stt] = (byStt[e.stt] ?? 0) + 1;
+    const voice = {
+      turns: turns.length,
+      medianWaitSec: turns.length ? round(median(pick(turns, "waitMs")) / 1000, 2) : null,
+      p90WaitSec: turns.length ? round(pct(pick(turns, "waitMs"), 0.9) / 1000, 2) : null,
+      medianDetectSec: turns.length ? round(median(pick(turns, "detectMs")) / 1000, 2) : null,
+      medianReplySec: turns.length ? round(median(pick(turns, "replyMs")) / 1000, 2) : null,
+      cutInShare: turns.length ? round(turns.filter((e) => e.cutIn).length / turns.length, 4) : null,
+      byStt, flags: flagCounts,
+    };
     const sum = (k) => rows.reduce((s, r) => s + r[k], 0);
     const t = { visitors: sum("visitors"), opened: sum("opened"), chatted: sum("chatted"), messages: sum("messages"), carts: sum("carts"), orders: sum("orders"), askedToVerify: sum("askedToVerify"), codesSent: sum("codesSent"), verified: sum("verified"), onHaiku: sum("onHaiku"), ready: sum("ready"), cost: round(sum("cost"), 2) };
     const chatShare = t.visitors ? t.chatted / t.visitors : null;
     const costPerChat = t.chatted ? t.cost / t.chatted : null;
     return {
-      days: rows.length, rows, sales,
+      days: rows.length, rows, sales, voice, failures: this.failures(days),
       totals: {
         ...t,
         openShare: t.visitors ? round(t.opened / t.visitors, 4) : null,
@@ -175,3 +242,4 @@ export class Usage {
 
 const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
 const median = (a) => (a.length ? a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)] : 0);
+const pct = (a, p) => (a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))] : 0);

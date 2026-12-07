@@ -12,3 +12,4 @@ test
 deploy
 *.pdf
 models
+data/failures

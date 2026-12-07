@@ -1154,12 +1154,15 @@ function handleTtsPlay(req, res, id) {
   pump();
 }
 
-// The widget reports "view" (once a visitor a day) and "open", for the pilot report.
+// The widget reports "view" (once a visitor a day), "open", "cart", "order"
+// and each voice turn's timing ("turn"), for the pilot report.
 async function handleEvent(req, res) {
   if (rateLimited(clientIp(req), "event", 30)) return res.writeHead(429).end();
   try {
-    const { type, visitor } = await readJson(req);
-    res.writeHead(usage.event(type, visitor) ? 204 : 400).end();
+    const body = await readJson(req);
+    // A voice turn's timing (and, when it went wrong, its words): usage.turn().
+    if (body?.type === "turn") return res.writeHead(usage.turn(body) ? 204 : 400).end();
+    res.writeHead(usage.event(body?.type, body?.visitor) ? 204 : 400).end();
   } catch {
     res.writeHead(400).end();
   }

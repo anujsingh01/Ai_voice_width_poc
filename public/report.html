@@ -39,6 +39,12 @@
     <div id="msg" class="msg"></div>
     <div id="tiles" class="tiles"></div>
     <div class="wrap"><table id="table"></table></div>
+    <h2>Voice: how long customers wait</h2>
+    <p class="sub">Measured in the customer's browser: from their last word (as the speech service heard it) to the first sound of the reply, a "one second" line included.</p>
+    <div id="vtiles" class="tiles"></div>
+    <h2>Voice turns that went wrong</h2>
+    <p class="sub">Asked again, "no, I said…", an error, a wait over 4 s, cut in within 3 s, or the speech service not used. The words are kept 30 days, without phone numbers or e-mails.</p>
+    <div class="wrap"><table id="fails"></table></div>
   </main>
   <script>
     var $ = function (id) { return document.getElementById(id); };
@@ -47,14 +53,14 @@
     var usd = function (x, d) { return x == null ? "–" : "$" + Number(x).toLocaleString("en-US", { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); };
     var num = function (x) { return x == null ? "–" : Number(x).toLocaleString("en-US"); };
 
-    function tile(k, v, ref, key) {
+    function tile(k, v, ref, key, into) {
       var d = document.createElement("div");
       d.className = "tile" + (key ? " key" : "");
       d.innerHTML = '<div class="k"></div><div class="v"></div><div class="ref"></div>';
       d.querySelector(".k").textContent = k;
       d.querySelector(".v").textContent = v;
       d.querySelector(".ref").textContent = ref || "";
-      $("tiles").appendChild(d);
+      (into || $("tiles")).appendChild(d);
     }
 
     function show(r) {
@@ -82,10 +88,34 @@
       }).join("");
       $("table").innerHTML = "<tr><th>Day</th><th>Visitors</th><th>Opened</th><th>Chatted</th><th>Chat share</th><th>Replies</th><th>On Haiku</th><th>Ready</th><th>Cost</th><th>First words</th></tr>" +
         (rows || '<tr><td colspan="10">No chats yet in this period.</td></tr>');
+      voiceSection(r.voice || {}, r.failures || []);
       var m = $("msg");
       if (t.monthToDateSpend >= r.budget) { m.innerHTML = '<span class="warn">The hard limit is reached.</span> The chat is paused until the 1st and shows the customer-care number.'; m.style.display = "block"; }
       else if (t.sonnetMonthToDateSpend >= r.sonnetBudget) { m.innerHTML = '<span class="warn">Sonnet’s budget for this month is used up.</span> Haiku is answering every question until the 1st.'; m.style.display = "block"; }
       else m.style.display = "none";
+    }
+
+    var esc = function (x) { return String(x == null ? "" : x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+    var sec = function (x) { return x == null ? "–" : x.toFixed(1) + " s"; };
+    var FLAG = { asked_again: "asked again", correction: "\"no, I said…\"", error: "error", slow: "wait over 4 s", cut_in_early: "cut in within 3 s", scribe_off: "speech service not used" };
+    function voiceSection(v, f) {
+      var box = $("vtiles");
+      box.innerHTML = "";
+      var add = function (k, val, ref, key) { tile(k, val, ref, key, box); };
+      add("Wait after the customer stops", sec(v.medianWaitSec), "median · 90% of turns within " + sec(v.p90WaitSec), true);
+      add("Noticing they've stopped", sec(v.medianDetectSec), "median, from their last word to the question going off");
+      add("Answer to first sound", sec(v.medianReplySec), "median, from the question to the first sound");
+      add("Voice turns", num(v.turns || 0), Object.keys(v.byStt || {}).map(function (k) { return k + " " + v.byStt[k]; }).join(" · ") || "none yet");
+      add("Customer cut in", pct(v.cutInShare), "share of voice turns where they talked over or tapped");
+      var fl = v.flags || {};
+      add("Flagged turns", num(Object.keys(fl).reduce(function (s, k) { return s + fl[k]; }, 0)), Object.keys(fl).map(function (k) { return (FLAG[k] || k) + " " + fl[k]; }).join(" · ") || "none");
+      var rows = f.map(function (e) {
+        var when = new Date(e.t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        var before = e.prevAsked ? '<div style="color:#6b625d">before: ' + esc(e.prevAsked) + (e.prevReply ? " → " + esc(e.prevReply.slice(0, 140)) : "") + "</div>" : "";
+        return '<tr><td>' + when + "</td><td>" + esc((e.flags || []).map(function (k) { return FLAG[k] || k; }).join(", ")) + "</td><td style=\"text-align:left;white-space:normal\">" + before + esc(e.asked || "") + (e.reply ? '<div style="color:#6b625d">→ ' + esc(e.reply.slice(0, 160)) + "</div>" : "") +
+          "</td><td>" + esc(e.stt) + "</td><td>" + (e.waitMs != null ? (e.waitMs / 1000).toFixed(1) + " s" : "–") + "</td></tr>";
+      }).join("");
+      $("fails").innerHTML = "<tr><th>When</th><th>What went wrong</th><th style=\"text-align:left\">Customer said → reply</th><th>Heard by</th><th>Wait</th></tr>" + (rows || '<tr><td colspan="5">None in this period.</td></tr>');
     }
 
     function load() {

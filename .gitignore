@@ -3,3 +3,4 @@ node_modules/
 data/usage/
 data/quality/
 models/
+data/failures/

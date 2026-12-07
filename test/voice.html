@@ -107,6 +107,19 @@
     // The service hangs up (network blip, session limit).
     T.scribeDrop = function () { var w = SC.ws; if (w && w.readyState === 1) { w.readyState = 3; if (w.onclose) w.onclose({ code: 1006 }); } };
     window.WebSocket = FakeWS;
+    // The speakers' sound reaching the mic while it speaks, at T.scribeEcho
+    // (0.03: echo cancellation let it through), written down like speech.
+    T.scribeEchoOf = async function (text, ms) {
+      var ws = text.split(" "), got = [];
+      T.level = T.scribeEcho;
+      for (var i = 0; i < ws.length && S.speaking; i++) {
+        await sleep(ms / ws.length);
+        if (performance.now() - SC.lastLoud < 450 && SC.ws && SC.ws.readyState === 1) { got.push(ws[i]); SC.ws._msg({ message_type: "partial_transcript", text: got.join(" ") }); }
+      }
+      T.level = 0.001;
+      // Scribe ends that "turn" too: the echo, committed.
+      if (got.length && SC.ws && SC.ws.readyState === 1) SC.ws._msg({ message_type: "committed_transcript_with_timestamps", text: got.join(" "), language_code: "en", words: [] });
+    };
     // The customer talks: the mic at `level` (0.12 near the device, 0.005 a
     // conversation across the room), a word every wordMs. A word is written
     // down once its audio reaches Scribe: loud audio sent from just before it
@@ -192,9 +205,11 @@
       if (S.speaking || !S.q.length) { S.pending = S.q.length > 0; return; }
       var u = S.q.shift(); S.pending = S.q.length > 0;
       S.speaking = true; S.cur = u; S.spoken.push(u.text); S.langs.push(u.voice ? u.voice.lang : "");
+      if (u.onstart) setTimeout(function () { if (S.cur === u && u.onstart) u.onstart({}); }, 0);
       T.note("speaker: " + u.text);
       var ms = Math.min(4000, 28 * u.text.length);
       // Laptop speakers: the mic hears the voice, a little garbled.
+      if (T.scribeEcho) T.scribeEchoOf(u.text, ms);
       if (T.echo) T.say((T.echoScript ? T.echoScript(u.text) : u.text.replace(/\blitre\b/g, "L").replace(/rupees/g, "rupee") + " tomorrow"), Math.max(60, ms / (u.text.split(" ").length + 2)), "echo");
       S.timer = setTimeout(function () {
         S.speaking = false; S.cur = null;
@@ -265,7 +280,7 @@
       var said = T.whisper ? T.whisper(T.truth) : T.truth;
       return sleep(T.sttMs).then(function () { return T.sttDown ? new Response("{}", { status: 502 }) : json({ text: said, language: "auto" }); });
     }
-    if (u.indexOf("/api/event") >= 0) return Promise.resolve(new Response(null, { status: 204 }));
+    if (u.indexOf("/api/event") >= 0) { try { (T.events = T.events || []).push(JSON.parse(opts.body)); } catch (e) {} return Promise.resolve(new Response(null, { status: 204 })); }
     if (u.indexOf("/api/tts") >= 0 && T.ttsReal) {
       var said = JSON.parse(opts.body).text;
       return sleep(T.ttsMs).then(function () { var blob = silentWav(Math.min(8, 0.065 * said.length), ++ttsId); ttsText[blob.size] = said; return new Response(blob, { headers: { "Content-Type": "audio/wav" } }); });
@@ -911,6 +926,59 @@ var SCENARIOS = {
     await T.sleep(4000);
     var stillOff = !T.root().querySelector(".mic").classList.contains("live");
     return [offAtOnce && stillOff && T.asked().length === 1, "off at once " + offAtOnce + ", still off " + stillOff + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeTalkOver: { what: "Scribe: the customer talks over a long answer: the voice stops, their words are the next question, and the assistant remembers only the part of the answer they heard", run: async function () {
+    T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees with 15% off. It works on gas and induction. It has a 5 year warranty and a spillage control lid. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.until(function () { return T.synth.speaking; }, 10000);
+    await T.sleep(1200);
+    await T.scribeSay("actually show me the steel one");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
+    var a = T.history().filter(function (m) { return m.role === "assistant"; })[0] || {};
+    var heardOnly = /heard only this much/.test(a.content || "") && (a.content || "").length < 150;
+    return [ok && T.asked()[1] === "actually show me the steel one" && T.synth.cancels >= 1 && heardOnly, "asked " + JSON.stringify(T.asked()) + ", voice stopped " + T.synth.cancels + ", remembered " + JSON.stringify((a.content || "").slice(0, 160))];
+  } },
+  scribeEchoNoBarge: { what: "Scribe: the answer's own sound gets past echo cancellation and is written down: it doesn't stop the answer or become a question", run: async function () {
+    T.scribeEcho = 0.03;
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    var ok = await T.cloudBack(1, 25000);
+    await T.sleep(4000);
+    return [ok && T.asked().length === 1 && T.synth.cancels === 0, "asked " + JSON.stringify(T.asked()) + ", voice stopped " + T.synth.cancels];
+  } },
+  scribeTurnReport: { what: "Each voice turn is reported: heard by Scribe, wait from the last word to the first sound, no words when nothing went wrong", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.cloudBack(1, 20000);
+    var e = (T.events || []).filter(function (x) { return x.type === "turn"; })[0] || {};
+    return [e.stt === "scribe" && e.waitMs > 0 && e.waitMs < 4000 && e.replyMs >= 0 && e.detectMs >= 0 && !e.asked && e.flags.length === 0, JSON.stringify(e)];
+  } },
+  scribeAskedAgain: { what: "The same question asked twice in a row is flagged (with the words, so the miss can be read)", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.cloudBack(1, 20000);
+    await T.scribeSay("I need a cooker for four people please");
+    await T.cloudBack(2, 20000);
+    var e = (T.events || []).filter(function (x) { return x.type === "turn"; })[1] || {};
+    return [(e.flags || []).indexOf("asked_again") >= 0 && /four people please/.test(e.asked || "") && /four people/.test(e.prevAsked || ""), JSON.stringify(e).slice(0, 300)];
+  } },
+  scribeEchoAfterEnd: { what: "Scribe writes down the end of the answer just after it stops (\"Do you cook on gas?\"): not asked as a question; the customer's answer after it is", run: async function () {
+    T.reply = function () { return "For four people a 5 litre is right. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.cloudBack(1, 20000);
+    T.scribe.ws._msg({ message_type: "committed_transcript_with_timestamps", text: "Do you cook on gas?", language_code: "en", words: [] });
+    await T.sleep(1500);
+    var none = T.asked().length === 1;
+    await T.scribeSay("yes on gas");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
+    return [none && ok && T.asked()[1] === "yes on gas", "asked " + JSON.stringify(T.asked())];
   } },
   scribeHindiPicked: { what: "Hindi picked in the language list: Scribe is told the language (language_code=hi)", run: async function () {
     await T.startVoice();

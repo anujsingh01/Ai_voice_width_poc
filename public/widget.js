@@ -27,6 +27,10 @@
     // its own voice for the customer (real speakers garble the echo: "4" heard
     // as "four", "aluminium" as "aluminum"); the customer taps the mic to interrupt.
     talkOver: (script && script.dataset.talkOver === "on") || window.prestigeTalkOver === true,
+    // With Scribe listening the mic stays on while it speaks (talk to interrupt),
+    // unless data-talk-over="off": the device's echo cancellation, the
+    // near-voice gate and the echo checks keep its own voice out.
+    cloudTalkOver: !(script && script.dataset.talkOver === "off") && window.prestigeTalkOver !== false,
 
     greeting:
       (script && script.dataset.greeting) ||
@@ -345,6 +349,48 @@
       body: JSON.stringify({ type: type, visitor: visitor }),
       keepalive: true,
     }).catch(function () {});
+  }
+
+  // ---------- each voice turn, for the pilot report ----------
+  // How long the customer waited from their last word to the first sound,
+  // which listener heard them, whether they cut in, and flags for turns that
+  // went wrong. Only flagged turns carry their words (the question and the
+  // start of the reply), so failures can be read and fixed; the server keeps
+  // those for 30 days, with phone numbers and e-mails taken out.
+  var lastWordsAt = 0; // when Scribe last heard the customer's words (Date.now())
+  function sttNow() { return useCloud() ? "scribe" : phoneMode() ? "whisper" : "chrome"; }
+  // The interrupted answer as the assistant should remember it: only what was heard.
+  function heardNote(heard) {
+    return heard ? heard + " … [the customer interrupted me here; they heard only this much]" : "[the customer interrupted me before hearing my answer]";
+  }
+  // "No, I said...", "not that", "galat", "मैंने कहा": the last answer missed.
+  var CORRECTION = /^\s*(no|nope|not that|nahi|nahin|nai)\b|\b(i said|i meant|i asked|maine kaha|mera matlab|galat|wrong|not what i)\b|नहीं|मैंने कहा|मेरा मतलब|गलत/i;
+  function sendTurn(t) {
+    var c = t.clock, flags = [];
+    var a = words(t.said), b = words(t.prevAsked);
+    if (a.length >= 2 && b.length) {
+      var inB = {}, same = 0;
+      b.forEach(function (x) { inB[x] = 1; });
+      a.forEach(function (x) { if (inB[x]) same++; });
+      if (same / Math.max(a.length, b.length) >= 0.7) flags.push("asked_again");
+    }
+    if (CORRECTION.test(t.said)) flags.push("correction");
+    if (t.failed) flags.push("error");
+    var wait = c.sound ? c.sound - (c.said || c.sent) : null;
+    if (wait != null && wait > 4000) flags.push("slow");
+    if (c.cutIn && c.sound && c.cutIn - c.sound < 3000) flags.push("cut_in_early");
+    if (cloudOn && c.stt !== "scribe") flags.push("scribe_off");
+    var body = {
+      type: "turn", visitor: visitor, stt: c.stt, lang: heardLang || chosenLang.name || "",
+      waitMs: c.said && c.sound ? c.sound - c.said : null, detectMs: c.said ? c.sent - c.said : null, replyMs: c.sound ? c.sound - c.sent : null,
+      acked: !!t.acked, cutIn: !!c.cutIn, how: t.how, flags: flags,
+    };
+    if (flags.length) {
+      body.asked = String(t.said).slice(0, 300); body.reply = String(t.reply || "").slice(0, 300);
+      if (flags.indexOf("asked_again") >= 0 || flags.indexOf("correction") >= 0) { body.prevAsked = String(t.prevAsked).slice(0, 300); body.prevReply = String(t.prevReply).slice(0, 300); }
+    }
+    if (!visitor) return;
+    fetch(cfg.server + "/api/event", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(function () {});
   }
 
   // ---------- rendering ----------
@@ -1103,6 +1149,7 @@
     u.lang = (used && used.lang) || cfg.lang;
     u.rate = 1.02;
     u.onend = function () { end(false); };
+    u.onstart = function () { soundStarted(); };
     u.onboundary = function (e) { if (!e.name || e.name === "word") lidWord(); };
     u.onerror = function (e) {
       var why = (e && e.error) || "";
@@ -1179,7 +1226,7 @@
       var streamed = !/^blob:/.test(url), began = false;
       player.onended = function () { if (!streamed) URL.revokeObjectURL(url); finish(); };
       player.onerror = function () { if (!streamed) URL.revokeObjectURL(url); fallBack(); };
-      player.onplaying = function () { began = true; };
+      player.onplaying = function () { began = true; soundStarted(); };
       // A stream that never starts playing: the browser voice reads it instead.
       if (streamed) setTimeout(function () { if (!began && !finished && gen === generation) { player.pause(); fallBack(); } }, 8000);
       player.src = url;
@@ -1242,6 +1289,9 @@
   function dropOpener(t) {
     return t.replace(/^\s*(sure|okay|ok|of course|great|right|haan( ji)?|ji|achha|accha|theek hai)\b[,!.]?\s*/i, "");
   }
+
+  // The reply's first sound (a "one second" line counts): for the turn's timing.
+  function soundStarted() { if (current && current.heardFrom) current.heardFrom(); }
 
   function stopSpeaking() {
     generation++;
@@ -1843,6 +1893,7 @@
   function closeCloud() {
     var c = cloud;
     cloud = null;
+    cloudWatch = null;
     if (!c) return;
     clearInterval(c.keep);
     c.sending = false; c.onMessage = null; c.onFail = null;
@@ -1932,6 +1983,91 @@
     c.keep = setInterval(function () { if (!c.sending && c.ws && c.ws.readyState === 1 && Date.now() - c.lastSent > 9000) send(new Int16Array(c.rate / 10), false); }, 3000);
     return c.opening;
   }
+  // ---------- talking over the answer, with Scribe ----------
+  // The mic keeps streaming to Scribe while the answer is spoken. The
+  // device's echo cancellation and the near-voice gate keep most of the
+  // answer's own sound out; what still gets through is judged like the
+  // browser's talk-over: only words that aren't the answer's own (or "wait",
+  // "ruko") count as the customer. Then the voice stops, the assistant keeps
+  // only what was heard, and their words become the next question.
+  var cloudWatch = null, cloudKeepGate = false, cloudPrefix = "";
+  function cloudBargeOn() { return cfg.cloudTalkOver && useCloud(); }
+  function stopCloudWatch(keepSending) {
+    var w = cloudWatch;
+    cloudWatch = null;
+    if (w && w.c && w.c.onMessage === w.handler) { w.c.onMessage = null; w.c.onFail = null; if (!keepSending) w.c.sending = false; }
+  }
+  // Text that starts with a run of the answer's own words (3 or more in its
+  // order): the echo heard just before the customer spoke. The rest is theirs.
+  function dropEchoStart(text, replyText) {
+    var raw = String(text).trim().split(/\s+/), sw = words(speakable(replyText || "")), pairs = {}, n = 0;
+    sw.forEach(function (x, i) { if (i) pairs[sw[i - 1] + " " + x] = 1; });
+    var norm = raw.map(function (x) { return words(x)[0] || ""; });
+    while (n + 1 < norm.length && pairs[norm[n] + " " + norm[n + 1]]) n++;
+    return n >= 2 ? raw.slice(n + 1).join(" ") : String(text).trim();
+  }
+  function startCloudBarge(me) {
+    if (!voiceMode || !cloudBargeOn()) return;
+    var w = cloudWatch = { me: me, c: null, handler: null };
+    openCloud().then(function (c) {
+      if (cloudWatch !== w || current !== me || !voiceMode) return;
+      w.c = c;
+      c.pcm = []; c.pcmLen = 0;
+      c.gate = { open: false, run: 0, quiet: 0, pre: [], levels: [], faint: 0 };
+      c.sending = true;
+      c.onFail = function () { if (cloudWatch === w) cloudWatch = null; c.sending = false; };
+      w.handler = c.onMessage = function (m) {
+        if (cloudWatch !== w || current !== me) return;
+        var t = (m.text || "").trim(), type = m.message_type, done = /^committed_transcript/.test(type);
+        if (!t || !(done || type === "partial_transcript")) return;
+        var reply = me.text();
+        if (!isCustomer(t, reply)) return; // its own voice coming back
+        // Nothing of the answer heard yet and it was only just sent: they hadn't finished.
+        var cutOff = !!(lastTurn && me.canTakeBack());
+        stopCloudWatch(true);
+        me.stop(cutOff);
+        stopSpeaking();
+        current = null;
+        echoOf = { text: reply, until: Date.now() + 1500 };
+        if (cutOff) cloudPrefix = lastTurn.text;
+        setStatus("Listening… go ahead");
+        if (done) {
+          // Scribe already ended their turn: ask it now.
+          var said = dropEchoStart(t, reply);
+          if (cloudPrefix) { said = cloudPrefix + " " + said; cloudPrefix = ""; }
+          lastWordsAt = Date.now();
+          (function go(tries) {
+            if (busy && tries < 30) return setTimeout(function () { go(tries + 1); }, 100);
+            lastTurn = { text: said };
+            input.value = "";
+            send(said, "voice");
+          })(0);
+          return;
+        }
+        // Still talking: the same connection carries on as their turn.
+        input.value = dropEchoStart(t, reply);
+        cloudKeepGate = true;
+        (function go(tries) {
+          if (busy && tries < 30) return setTimeout(function () { go(tries + 1); }, 100);
+          listen();
+        })(0);
+      };
+    }).catch(function () { if (cloudWatch === w) cloudWatch = null; });
+  }
+
+  // Debugging in a real browser: localStorage "prestige-debug" = "1" shows the
+  // listening state as window.prestigeDebug() (levels, gate, connection).
+  try {
+    if (localStorage.getItem("prestige-debug")) window.prestigeDebug = function () {
+      var r = recorder, c = cloud;
+      return {
+        nearOpen: nearOpen, useCloud: useCloud(), cloudOn: cloudOn, cloudBroken: cloudBroken, watch: !!cloudWatch,
+        recorder: r && { rate: r.rate, state: r.ctx && r.ctx.state, stream: !!r.stream, last: r.chunks.slice(-8).map(function (x) { return +x.rms.toFixed(4); }) },
+        cloud: c && { ws: c.ws && c.ws.readyState, sending: c.sending, gate: c.gate && { open: c.gate.open, run: c.gate.run, faint: +c.gate.faint.toFixed(1) } },
+      };
+    };
+  } catch (e) {}
+
   function listenCloud(tries) {
     if (!voiceMode) return;
     if (busy) {
@@ -1966,6 +2102,16 @@
     }
     function finish(text) {
       if (turn.done) return;
+      // The reply's own words heard back as it ended (speakers loud, echo
+      // cancellation weak): not the customer. Keep listening.
+      if (echoOf && Date.now() < echoOf.until + 4000) {
+        if (isEchoRun(text, echoOf.text) || isEchoTail(text, echoOf.text)) { turn.partial = ""; input.value = ""; setStatus("Listening… take your time"); return; }
+        text = dropEchoStart(text, echoOf.text);
+        if (!text) return;
+      }
+      // They carried on after their question went off: the two halves are one question.
+      if (cloudPrefix) { text = cloudPrefix + " " + text; cloudPrefix = ""; }
+      lastWordsAt = turn.partialAt || Date.now();
       // This customer's speaking level: the gate opens at a bit under half of it from now on.
       var lv = turn.c ? turn.c.gate.levels.slice().sort(function (x, y) { return x - y; }) : [];
       if (lv.length >= 4) nearOpen = Math.max(0.005, Math.min(0.02, lv[Math.floor(lv.length / 2)] * 0.45));
@@ -1990,8 +2136,9 @@
     openCloud().then(function (c) {
       if (turn.done) return;
       turn.c = c;
-      c.pcm = []; c.pcmLen = 0;
-      c.gate = { open: false, run: 0, quiet: 0, pre: [], levels: [], faint: 0 };
+      // Carrying straight on from listening while it spoke: the audio already on its way stays.
+      if (!cloudKeepGate) { c.pcm = []; c.pcmLen = 0; c.gate = { open: false, run: 0, quiet: 0, pre: [], levels: [], faint: 0 }; }
+      cloudKeepGate = false;
       c.sending = true;
       turn.faintT = setInterval(function () {
         if (!turn.done && !turn.partial && c.gate.faint > 4) { c.gate.faint = 0; setStatus("Listening… if you're speaking, come a little closer to the mic"); }
@@ -2006,9 +2153,11 @@
         if (turn.done) return;
         var type = m.message_type;
         if (type === "partial_transcript") {
-          turn.partial = (m.text || "").trim();
-          turn.partialAt = Date.now();
-          input.value = turn.partial;
+          var np = (m.text || "").trim(), bare = function (x) { return x.replace(/[.,!?।\s]+/g, " ").trim(); };
+          // New words (not just punctuation added a moment later): when the customer last spoke.
+          if (bare(np) !== bare(turn.partial)) turn.partialAt = Date.now();
+          turn.partial = np;
+          input.value = echoOf && Date.now() < echoOf.until + 4000 ? dropEchoStart(np, echoOf.text) : np;
           if (turn.partial) {
             setStatus("Listening… go on");
             clearTimeout(turn.idle);
@@ -2259,6 +2408,8 @@
     chipsEl.innerHTML = "";
     clearTimeout(nudgeTimer);
     var resumed = history.length && history[history.length - 1].old;
+    // The turn before, for the failure flags (asked again, "no, I said...").
+    var before = context().slice(-2), prevAsked = before[0] && before[0].role === "user" ? before[0].content : "", prevReply = before[1] && before[1].role === "assistant" ? before[1].content : "";
     history.push({ role: "user", content: text });
     save();
     if (resumed) renderAll();
@@ -2273,7 +2424,24 @@
     // The reply text, then optionally \u001e + JSON product cards at the very end.
     var raw = "", full = "", found = null, gated = false, failed = false, spokenUpTo = 0, spokenBefore = "", streamDone = false, stopped = false, joined = false, sentAt = Date.now();
     var aborter = ready ? ready.aborter : window.AbortController ? new AbortController() : null;
+    // Timing for the pilot report (voice turns): when the customer's last word
+    // was heard (Scribe tells us; otherwise unknown), when the question went
+    // off, when the first sound came back, and whether they cut in.
+    var clock = mode === "voice" ? { said: lastWordsAt && Date.now() - lastWordsAt < 15000 ? lastWordsAt : 0, sent: Date.now(), sound: 0, stt: sttNow(), cutIn: 0 } : null;
+    lastWordsAt = 0;
+    // What has been read out: sentences of `full` as [from, to), finished up
+    // to heardTo; the one playing now began at chunkAt.
+    var chunks = [], heardTo = 0, chunkAt = 0, reported = false;
     var me = {
+      heardFrom: function () { if (clock && !clock.sound) clock.sound = Date.now(); if (!chunkAt && chunks.length) chunkAt = Date.now(); },
+      // What the customer has actually heard of the answer: the finished
+      // sentences, and of the one playing, about 2.5 words a second.
+      heard: function () {
+        var done = full.slice(0, heardTo), next = chunks.filter(function (c) { return c.from >= heardTo; })[0];
+        if (!next || !chunkAt) return done.trim();
+        var ws = full.slice(next.from, next.to).trim().split(/\s+/), n = Math.min(ws.length, Math.floor((Date.now() - chunkAt) / 400));
+        return (done + " " + ws.slice(0, n).join(" ")).trim();
+      },
       // Everything read aloud so far, including words said before a lookup
       // cleared the text, so the mic doesn't mistake their echo for the customer.
       text: function () { return spokenBefore + " " + full; },
@@ -2285,14 +2453,17 @@
         stopHolds();
         joined = !!cutOff;
         if (aborter) aborter.abort();
-        // Already fully received and only being read out: note the interruption.
+        if (clock && !clock.cutIn) clock.cutIn = Date.now();
+        // Already fully received and only being read out: the assistant
+        // remembers only what the customer heard, so it doesn't assume the rest.
         var h = history[history.length - 1];
-        if (streamDone && h && h.role === "assistant") { h.content += " [the customer interrupted me while I was still speaking]"; save(); }
+        if (streamDone && h && h.role === "assistant") { h.content = heardNote(me.heard()); save(); }
+        if (!cutOff) report("interrupted");
       },
       mute: function () { shouldSpeak = false; if (streamDone && current === me) current = null; },
     };
     current = me;
-    if (mode === "voice") startBarge();
+    if (mode === "voice") { if (cloudBargeOn()) startCloudBarge(me); else startBarge(); }
     // The answer is slow to start: say "one second" the way a person would.
     var acked = false;
     var ackTimer = mode === "voice" && shouldSpeak && setTimeout(function () {
@@ -2325,8 +2496,12 @@
       if (cut > 0) {
         var chunk = rest.slice(0, cut);
         if (acked && spokenUpTo === 0) chunk = dropOpener(chunk);
-        spokenUpTo += cut;
-        speak(chunk, afterSpeech);
+        var to = spokenUpTo + cut;
+        chunks.push({ from: spokenUpTo, to: to });
+        spokenUpTo = to;
+        // A "one second" line already playing: this sentence starts about now.
+        if (!chunkAt && clock && clock.sound) chunkAt = Date.now();
+        speak(chunk, function () { heardTo = Math.max(heardTo, to); chunkAt = Date.now(); afterSpeech(); });
       } else if (final) {
         afterSpeech();
       }
@@ -2334,6 +2509,7 @@
     function afterSpeech() {
       if (stopped || current !== me) return;
       if (streamDone && speakQueue === 0) {
+        report("done");
         current = null;
         // The voice may still be in the room for a moment after it stops.
         echoOf = { text: me.text(), until: Date.now() + 2500 };
@@ -2342,7 +2518,7 @@
         setMood("");
         // The mic that listened for interruptions carries straight on as their turn.
         // Without talking-over, listen again once the speakers' sound has died away.
-        if (voiceMode) { if (barge && !barge.triggered) barge.handOver(); else if (bargeOn()) listen(); else setTimeout(function () { if (voiceMode && !current && !listening) listen(); }, 900); }
+        if (voiceMode) { if (barge && !barge.triggered) barge.handOver(); else if (cloudWatch && cloudWatch.me === me) { cloudKeepGate = true; stopCloudWatch(true); listen(); } else if (bargeOn()) listen(); else setTimeout(function () { if (voiceMode && !current && !listening) listen(); }, 900); }
       }
     }
 
@@ -2352,7 +2528,7 @@
       if (raw.indexOf("\u0007") >= 0) { gated = true; raw = raw.replace("\u0007", ""); }
       // \u001f: the assistant looked something up; drop what it wrote before.
       var clear = raw.lastIndexOf("\u001f");
-      if (clear >= 0) { spokenBefore += " " + full.slice(0, spokenUpTo); raw = raw.slice(clear + 1); spokenUpTo = 0; }
+      if (clear >= 0) { spokenBefore += " " + full.slice(0, spokenUpTo); raw = raw.slice(clear + 1); spokenUpTo = 0; chunks = []; heardTo = 0; chunkAt = 0; }
       full = raw.split("\u001e")[0];
       if (full) { clearTimeout(ackTimer); stopHolds(); }
       el.innerHTML = md(full);
@@ -2376,7 +2552,7 @@
         else { reader = res.body.getReader(); dec = new TextDecoder(); }
       }
       if (reader) {
-        if (mode === "voice") setStatus(bargeOn() ? "Speaking… just talk to interrupt" : "Speaking… tap the mic to interrupt");
+        if (mode === "voice") setStatus(bargeOn() || cloudBargeOn() ? "Speaking… just talk to interrupt" : "Speaking… tap the mic to interrupt");
         if (ready && ready.leftover) take(ready.leftover);
         while (!stopped) {
           var r = await reader.read();
@@ -2393,6 +2569,7 @@
     if (stopped && joined) {
       // They were cut off mid-sentence: take back this half question and the
       // start of the reply; the whole sentence is sent once they finish.
+      reported = true; // half a question: the whole one is timed when it's sent
       el.remove();
       userEl.remove();
       if (history.length && history[history.length - 1].role === "user") history.pop();
@@ -2408,9 +2585,10 @@
       el.innerHTML = md(full) + (full ? " …" : "");
       if (!full) el.remove();
       else {
-        history.push({ role: "assistant", content: full.slice(0, Math.max(spokenUpTo, 1)) + " … [the customer interrupted me here]" });
+        history.push({ role: "assistant", content: heardNote(me.heard()) });
         save();
       }
+      report("interrupted");
       busy = false;
       if (mood !== "listen") setMood("");
       sendBtn.disabled = !input.value.trim();
@@ -2454,6 +2632,7 @@
     if (failed) {
       shouldSpeak = false;
       history.pop();
+      report("error");
     } else history.push(found ? { role: "assistant", content: full, cards: found } : { role: "assistant", content: full });
     save();
     busy = false;
@@ -2461,10 +2640,17 @@
     streamDone = true;
     if (shouldSpeak) speakReady(true);
     else {
+      report("done");
       if (current === me) current = null;
       setMood("");
       if (voiceMode) listen();
       else setStatus("");
+    }
+
+    function report(how) {
+      if (!clock || reported) return;
+      reported = true;
+      sendTurn({ clock: clock, how: how, said: text, reply: full, acked: acked, failed: failed, prevAsked: prevAsked, prevReply: prevReply });
     }
   }
 
@@ -2549,6 +2735,7 @@
       current.stop();
       current = null;
       stopBarge();
+      stopCloudWatch();
       stopSpeaking();
       if (!voiceMode) setVoiceMode(true);
       silentRetries = 0;
