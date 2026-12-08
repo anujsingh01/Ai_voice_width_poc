@@ -56,7 +56,11 @@
     if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
     // Counts: how often the mic was opened and let go (an iPhone lets go of it while the voice plays).
     T.gum = 0; T.micStops = 0;
-    navigator.mediaDevices.getUserMedia = function () { T.gum++; return Promise.resolve({ getTracks: function () { return [{ stop: function () { T.micStops++; } }]; } }); };
+    // T.gumRefuse: the customer says no (or the site's mic is off); T.permState: what the browser says about the mic.
+    navigator.mediaDevices.getUserMedia = function () { T.gum++; if (T.gumRefuse) { var err = new Error("Permission denied"); err.name = "NotAllowedError"; return Promise.reject(err); } return Promise.resolve({ getTracks: function () { return [{ stop: function () { T.micStops++; } }]; } }); };
+    T.permState = "granted";
+    try { Object.defineProperty(navigator, "permissions", { value: { query: function () { return Promise.resolve({ state: T.permState }); } }, configurable: true }); } catch (e) {}
+    if (/^scribeIphoneMicTip/.test(scenario)) { localStorage.setItem("prestige-mic-ok", "1"); localStorage.removeItem("prestige-mic-tip"); T.permState = "prompt"; }
     var FakeAC = function () { this.sampleRate = 16000; this.destination = {}; };
     FakeAC.prototype.createMediaStreamSource = function () { return { connect: function () {}, disconnect: function () {} }; };
     FakeAC.prototype.createScriptProcessor = function () {
@@ -1275,6 +1279,33 @@ var SCENARIOS = {
     mic.click(); // the click that follows letting go must not turn the mic off
     var ok = await T.cloudBack(1, 15000);
     return [held && sentEarly === 0 && ok && T.asked().length === 1 && /I need a cooker for six people/.test(T.asked()[0]), "held " + held + ", sent before letting go " + sentEarly + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeMicBlocked: { what: "The site's microphone is turned off in the browser: no \"Listening…\" without a mic; it says how to turn it on, and once allowed the mic works", run: async function () {
+    T.gumRefuse = true; T.permState = "denied";
+    await T.startVoice();
+    await T.sleep(800);
+    var live = T.root().querySelector(".mic").classList.contains("live"), status = T.status();
+    var help = [].slice.call(T.root().querySelectorAll(".m.bot")).some(function (b) { return /Microphone/.test(b.textContent) && /Allow/.test(b.textContent); });
+    T.gumRefuse = false; T.permState = "granted";
+    T.root().querySelector(".mic").click();
+    var ok = await T.until(function () { return T.cloudListening(); }, 5000);
+    return [!live && !/^Listening/.test(status) && help && ok, "mic lit " + live + ", status " + JSON.stringify(status) + ", how-to shown " + help + ", works once allowed " + ok];
+  } },
+  scribeMicCancelled: { what: "The customer taps Cancel on the browser's mic question: no \"Listening…\"; it asks them to tap the mic and choose Allow (no settings lecture)", run: async function () {
+    T.gumRefuse = true; T.permState = "prompt";
+    await T.startVoice();
+    await T.sleep(800);
+    var live = T.root().querySelector(".mic").classList.contains("live"), status = T.status();
+    var lecture = [].slice.call(T.root().querySelectorAll(".m.bot")).some(function (b) { return /Website Settings|Permissions/.test(b.textContent); });
+    return [!live && /choose Allow/.test(status) && !lecture, "mic lit " + live + ", status " + JSON.stringify(status) + ", settings steps shown " + lecture];
+  } },
+  scribeIphoneMicTip: { what: "iPhone, mic allowed on an earlier visit and asked again: one tip says how to stop Safari asking every visit; not repeated in the same chat", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.cloudBack(1, 20000);
+    var tips = [].slice.call(T.root().querySelectorAll(".m.bot")).filter(function (b) { return /Website Settings/.test(b.textContent); }).length;
+    return [tips === 1 && T.asked().length === 1, "tips shown " + tips + ", asked " + JSON.stringify(T.asked())];
   } },
   scribeIphone: { what: "iPhone: the voice starts about 3 s after the last word, the mic is let go while the answer plays (an iPhone plays through the quiet earpiece while a page holds the mic) and taken back to listen; the next question still works", run: async function () {
     await T.startVoice();

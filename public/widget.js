@@ -1643,6 +1643,37 @@
   var listenPref = (function () { try { return localStorage.getItem("prestige-listen") || ""; } catch (e) { return ""; } })();
   function phoneMode() { return sttOn && listenPref !== "chrome" && (MOBILE || !SR || listenPref === "whisper"); }
   var recorder = null; // { ctx, stream, node, chunks: [{ t, data, rms, ms }], rate }
+  // ---------- microphone permission ----------
+  // Chrome (computer and Android) keeps "Allow" for the site. Safari on iPhone
+  // asks again on every new visit unless the site is set to Allow in Safari
+  // (its own rule; a page can't change it), so a customer who allowed it
+  // before is told once how to stop the question.
+  var MIC_KEY = "prestige-mic-ok", TIP_KEY = "prestige-mic-tip", micAskedBefore = false;
+  var IOS_SAFARI = IOS && !/CriOS|FxiOS|EdgiOS|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
+  function micState(done) {
+    try { navigator.permissions.query({ name: "microphone" }).then(function (p) { done(p.state); }, function () { done(""); }); } catch (e) { done(""); }
+  }
+  function micHelp(blocked) {
+    if (!blocked) return "Tip: so your iPhone doesn't ask for the microphone on every visit, tap **aA** in the address bar → **Website Settings** → **Microphone** → **Allow**.";
+    if (IOS_SAFARI) return "The microphone is turned off for this site. To turn it on: tap **aA** in the address bar → **Website Settings** → **Microphone** → **Allow**. Then tap the mic again.";
+    if (IOS) return "The microphone is turned off for this site. Allow it in your browser's settings (or open this page in Safari), then tap the mic again.";
+    if (/Android/i.test(navigator.userAgent)) return "The microphone is turned off for this site. To turn it on: tap the icon left of the web address → **Permissions** → **Microphone** → **Allow**. Then tap the mic again.";
+    return "The microphone is turned off for this site. To turn it on: click the icon left of the web address → **Microphone** → **Allow**. Then click the mic again.";
+  }
+  // The mic couldn't be had: stop listening (never "Listening…" with no mic) and say what to do.
+  function micRefused(e) {
+    if (listening && listening.cancel) listening.cancel();
+    stopRecorder(); // the next tap asks for the mic afresh
+    stopCloudWatch();
+    if (current) { current.stop(); current = null; }
+    setVoiceMode(false);
+    setMood("");
+    if (e && e.name !== "NotAllowedError" && e.name !== "SecurityError") { setStatus("The microphone isn't working right now. Please type your question."); return; }
+    micState(function (state) {
+      if (state === "denied" || (IOS && micAskedBefore)) { setStatus("Microphone is off for this site."); bubble("bot", micHelp(true)); }
+      else setStatus("No microphone access. Tap the mic again and choose Allow.");
+    });
+  }
   function startRecorder() {
     if (!(sttOn || useCloud()) || recorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
     // The audio engine is made right away, inside the tap: iPhones only let a tap start audio.
@@ -1651,8 +1682,21 @@
     if (ctx.resume) ctx.resume();
     var r = recorder = { chunks: [], rate: ctx.sampleRate, ctx: ctx, stream: null, node: null };
     if (IOS_TALKOVER) try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
+    // Allowed on an earlier visit, and asked again now: an iPhone. Said once (twice at most) how to stop it.
+    try { micAskedBefore = localStorage.getItem(MIC_KEY) === "1"; } catch (e) {}
+    var askState = "";
+    if (IOS_SAFARI && micAskedBefore) micState(function (st) { askState = st; });
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: !useCloud(), channelCount: 1 } }).then(function (stream) {
       if (recorder !== r) { stream.getTracks().forEach(function (k) { k.stop(); }); return; }
+      try {
+        localStorage.setItem(MIC_KEY, "1");
+        var tips = Number(localStorage.getItem(TIP_KEY) || 0);
+        if (IOS_SAFARI && micAskedBefore && askState !== "granted" && tips < 2 && !startRecorder.tipped) {
+          startRecorder.tipped = true;
+          localStorage.setItem(TIP_KEY, String(tips + 1));
+          bubble("bot", micHelp(false));
+        }
+      } catch (e) {}
       var node = ctx.createScriptProcessor(2048, 1, 1); // about 1/8 s at 16 kHz
       node.onaudioprocess = function (e) {
         var now = performance.now(), d = new Float32Array(e.inputBuffer.getChannelData(0)), sum = 0;
@@ -1673,7 +1717,8 @@
       if (recorder !== r) return;
       recorder = null;
       try { ctx.close(); } catch (e) {}
-      if (phone) { cancelPhone(); setVoiceMode(false); setStatus("Microphone access is blocked. Allow it in your browser to talk."); }
+      if (phone) cancelPhone();
+      micRefused(e);
     });
   }
   function stopRecorder() {
@@ -1714,7 +1759,7 @@
       var src = r.ctx.createMediaStreamSource(stream);
       src.connect(r.node);
       r.stream = stream; r.src = src;
-    }).catch(function () {});
+    }).catch(function (e) { if (recorder === r && seq === r.seq) micRefused(e); }); // asked again and refused: don't look like it listens
   }
   // The audio from `from` (a performance.now() time) until now, as 16 kHz WAV, or null.
   function clipSince(from) {
@@ -2518,7 +2563,8 @@
           turn.cancel();
           setVoiceMode(false);
           // On an iPhone, "service-not-allowed" means Dictation is switched off.
-          setStatus(IOS && e.error === "service-not-allowed" ? "Speech recognition is off on this iPhone: turn on Settings › General › Keyboard › Enable Dictation, or type your question." : "Microphone access is blocked. Allow it in your browser to talk.");
+          if (IOS && e.error === "service-not-allowed") setStatus("Speech recognition is off on this iPhone: turn on Settings › General › Keyboard › Enable Dictation, or type your question.");
+          else micRefused({ name: "NotAllowedError" });
           return;
         }
         // No microphone, or Chrome's speech service unreachable (it runs on
