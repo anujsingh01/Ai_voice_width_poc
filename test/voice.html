@@ -356,6 +356,16 @@
   T.answers = function () { return T.history().filter(function (m) { return m.role === "assistant"; }).length; };
   T.listening = function () { return !!R.active && T.root().querySelector(".mic").classList.contains("live") && /^Listening/.test(T.status()); };
   T.status = function () { return T.root().querySelector(".status").textContent; };
+  // The last answer's text on screen, and typing a question the way a customer does (box, then Enter / send).
+  T.lastBot = function () { var b = [].slice.call(T.root().querySelectorAll(".m.bot")).pop(); return b ? b.textContent.trim() : ""; };
+  T.typeAsk = async function (text) {
+    var box = T.root().querySelector(".bar textarea");
+    box.focus();
+    box.value = text;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await T.sleep(100);
+    T.root().querySelector(".send").click();
+  };
   T.cloudListening = function () { return T.root().querySelector(".mic").classList.contains("live") && /^Listening/.test(T.status()) && !S.speaking && !S.pending && T.scribe.ws && T.scribe.ws.readyState === 1; };
   T.cloudBack = function (answers, ms) { return T.until(function () { return T.answers() >= answers && T.cloudListening(); }, ms || 15000); };
   T.until = async function (cond, ms) { var end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(100); } return cond(); };
@@ -429,7 +439,7 @@ var SCENARIOS = {
     await T.sleep(6000);
     return [ok && T.asked().length === 1, "asked " + JSON.stringify(T.asked()) + ", status " + JSON.stringify(T.status())];
   } },
-  pauseTapInterrupt: { what: "Store default: \"Speaking… tap here to interrupt\"; a tap stops the voice and listens; the next question is asked", run: async function () {
+  pauseTapInterrupt: { what: "Store default: \"Speaking… tap ■ or here to stop\"; a tap stops the voice and listens; the next question is asked", run: async function () {
     T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees. It works on gas and induction. It has a 5 year warranty. Do you cook on gas?"; };
     await T.startVoice();
     await T.say("I need a cooker for four people");
@@ -439,7 +449,29 @@ var SCENARIOS = {
     await T.until(function () { return T.listening(); }, 5000);
     await T.say("show me the steel one");
     var ok = await T.until(function () { return T.asked().some(function (a) { return /steel/.test(a); }); }, 10000);
-    return [ok && /tap here/.test(shown) && T.synth.cancels >= 1, "status while speaking " + JSON.stringify(shown) + ", asked " + JSON.stringify(T.asked())];
+    return [ok && /tap ■ or here/.test(shown) && T.synth.cancels >= 1, "status while speaking " + JSON.stringify(shown) + ", asked " + JSON.stringify(T.asked())];
+  } },
+  stopButtonText: { what: "Typed question, long answer: the send button turns into Stop while it's written; tapping it stops the text at once (nothing more appears), keeps what was shown with \"…\", and the button is Send again", run: async function () {
+    T.reply = function () { return "Here are the mixer grinders. The Nakshatra V2 is 3,345 rupees with 3 jars. The Wonder JMG 500 watt is 3,855 rupees with a juicer. The Perfect Plus 750 watt is 6,295 rupees with 4 jars. The Iris 750 watt is 4,199 rupees. The Champion is 2,999 rupees. The Orion is 5,499 rupees with a 5 year motor warranty. Which one suits your kitchen?"; };
+    await T.typeAsk("tell me about all the mixer grinders in detail");
+    var btn = T.root().querySelector(".send");
+    await T.until(function () { return T.lastBot().length > 60; }, 10000);
+    var isStop = btn.classList.contains("stopnow") && !btn.disabled && btn.getAttribute("aria-label") === "Stop";
+    btn.click();
+    var at = T.lastBot().length;
+    await T.sleep(1500);
+    var after = T.lastBot().length, full = T.reply().length;
+    var back = !btn.classList.contains("stopnow") && btn.getAttribute("aria-label") === "Send";
+    var kept = T.history().filter(function (m) { return m.role === "assistant"; }).length === 1;
+    return [isStop && after <= at + 2 && after < full / 2 && back && kept && /…$/.test(T.lastBot()), "was Stop " + isStop + ", text at stop " + at + ", 1.5 s later " + after + " of " + full + ", button back to Send " + back + ", answer kept " + kept];
+  } },
+  stopTypedNew: { what: "While an answer is being written they type a new question and press Enter: the old answer stops and the new question is asked and answered", run: async function () {
+    T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "Here are the mixer grinders. The Nakshatra V2 is 3,345 rupees with 3 jars. The Wonder JMG 500 watt is 3,855 rupees with a juicer. The Perfect Plus 750 watt is 6,295 rupees with 4 jars. The Iris 750 watt is 4,199 rupees. The Champion is 2,999 rupees. The Orion is 5,499 rupees with a 5 year motor warranty. Which one suits your kitchen?"; };
+    await T.typeAsk("tell me about all the mixer grinders in detail");
+    await T.until(function () { return T.lastBot().length > 60; }, 10000);
+    await T.typeAsk("show me the steel cooker");
+    var ok = await T.until(function () { return T.answers() >= 2 && /steel one/.test(T.lastBot()) && !T.root().querySelector(".send").classList.contains("stopnow"); }, 10000);
+    return [ok && T.asked().length === 2, "asked " + JSON.stringify(T.asked()) + ", last answer " + JSON.stringify(T.lastBot().slice(0, 60))];
   } },
   pauseQuickAnswer: { what: "Store default: a one-word answer after the reply (\"gas\") is heard once the mic is back", run: async function () {
     await T.startVoice();
@@ -1346,6 +1378,38 @@ var SCENARIOS = {
     var live = T.root().querySelector(".mic").classList.contains("live"), status = T.status();
     var help = [].slice.call(T.root().querySelectorAll(".m.bot")).some(function (b) { return /Microphone/.test(b.textContent) && /Allow/.test(b.textContent); });
     return [!live && /off for this site/.test(status) && help, "mic lit " + live + ", status " + JSON.stringify(status) + ", how-to shown " + help];
+  } },
+  scribeStopButton: { what: "Voice chat on a computer: while it answers the send button is Stop; tapping it stops the voice and the text at once and the mic listens (\"I've stopped, go ahead\"); the next question is answered", run: async function () {
+    T.reply = function (q) { return /warranty/.test(q) ? "It has a 5 year warranty." : "Here are the mixer grinders. The Nakshatra V2 is 3,345 rupees with 3 jars. The Wonder JMG 500 watt is 3,855 rupees with a juicer. The Perfect Plus 750 watt is 6,295 rupees with 4 jars. The Iris 750 watt is 4,199 rupees. The Champion is 2,999 rupees. The Orion is 5,499 rupees with a 5 year motor warranty. Which one suits your kitchen?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("tell me about all the mixer grinders");
+    await T.until(function () { return T.synth.speaking; }, 10000);
+    var btn = T.root().querySelector(".send"), isStop = btn.classList.contains("stopnow");
+    btn.click();
+    await T.sleep(300);
+    var quiet = !T.synth.speaking;
+    var at = T.lastBot().length;
+    var ok = await T.until(function () { return T.cloudListening() && /stopped/.test(T.status()); }, 5000);
+    var after = T.lastBot().length;
+    await T.scribeSay("what is the warranty");
+    var next = await T.until(function () { return /5 year warranty/.test(T.lastBot()); }, 15000);
+    return [isStop && quiet && T.synth.cancels >= 1 && ok && after <= at + 2 && next, "was Stop " + isStop + ", voice quiet after tap " + quiet + ", voice cancelled " + T.synth.cancels + ", listening again " + ok + ", text " + at + " → " + after + ", next answered " + next];
+  } },
+  scribeIphoneStopButton: { what: "iPhone voice chat (the mic is let go while it speaks, so \"stop\" can't be heard): the Stop button stops the voice at once and it listens again", run: async function () {
+    T.reply = function (q) { return /warranty/.test(q) ? "It has a 5 year warranty." : "Here are the mixer grinders. The Nakshatra V2 is 3,345 rupees with 3 jars. The Wonder JMG 500 watt is 3,855 rupees with a juicer. The Perfect Plus 750 watt is 6,295 rupees with 4 jars. The Iris 750 watt is 4,199 rupees. The Champion is 2,999 rupees. The Orion is 5,499 rupees with a 5 year motor warranty. Which one suits your kitchen?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("tell me about all the mixer grinders");
+    await T.until(function () { return T.synth.speaking; }, 12000);
+    var btn = T.root().querySelector(".send"), isStop = btn.classList.contains("stopnow"), shown = T.status();
+    btn.click();
+    await T.sleep(300);
+    var quiet = !T.synth.speaking;
+    var ok = await T.until(function () { return T.cloudListening() && /stopped/.test(T.status()); }, 6000);
+    await T.scribeSay("what is the warranty");
+    var next = await T.until(function () { return /5 year warranty/.test(T.lastBot()); }, 20000);
+    return [isStop && /■/.test(shown) && quiet && ok && next, "was Stop " + isStop + ", voice quiet after tap " + quiet + ", status while speaking " + JSON.stringify(shown) + ", listening again " + ok + ", next answered " + next];
   } },
   scribeMicBlocked: { what: "The site's microphone is turned off in the browser: no \"Listening…\" without a mic; it says how to turn it on, and once allowed the mic works", run: async function () {
     T.gumRefuse = true; T.permState = "denied";

@@ -172,7 +172,7 @@
     ".bar{align-items:flex-end}.m.user{white-space:pre-wrap}" +
     ".round{width:40px;height:40px;border-radius:50%;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}" +
     ".round svg{width:20px;height:20px}" +
-    ".send{background:var(--c);color:#fff}.send:disabled{opacity:.4;cursor:default}" +
+    ".send{background:var(--c);color:#fff}.send:disabled{opacity:.4;cursor:default}.send.stopnow{background:#2b2b2b;opacity:1;cursor:pointer}" +
     ".mic{background:#f0f0f2;color:#333;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}.mic.hold{transform:scale(1.15);box-shadow:0 0 0 6px rgba(200,16,46,.18)}.panel.voice .stage{cursor:pointer}" +
     ".mic.live{background:var(--c);color:#fff;animation:pulse 1.4s infinite}" +
     "@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(200,16,46,.45)}70%{box-shadow:0 0 0 12px rgba(200,16,46,0)}100%{box-shadow:0 0 0 0 rgba(200,16,46,0)}}" +
@@ -1028,6 +1028,7 @@
 
   function setStatus(t) {
     if (micAsking === 2 && /^Listening/.test(t || "")) t = MIC_ASK; // the browser's question is still open
+    else if (stopNote && t === "Listening… take your time") t = "Listening… I've stopped, go ahead"; // until they ask again
     statusEl.textContent = t || ""; stageMsg.textContent = t || "";
   }
 
@@ -2750,6 +2751,7 @@
     typed = false;
     text = text.trim();
     if (!text || busy) { if (ready) ready.drop(); return; }
+    stopNote = false;
     var forMe = forMeNext;
     forMeNext = false;
     busy = true;
@@ -2966,7 +2968,7 @@
         else { reader = res.body.getReader(); dec = new TextDecoder(); }
       }
       if (reader) {
-        if (mode === "voice") setStatus(bargeOn() || cloudBargeOn() ? "Speaking… just talk to interrupt" : "Speaking… tap here to interrupt");
+        if (mode === "voice") setStatus(bargeOn() || cloudBargeOn() ? "Speaking… say \"stop\" or tap ■" : "Speaking… tap ■ or here to stop");
         if (ready && ready.leftover) take(ready.leftover);
         while (!stopped) {
           var r = await reader.read();
@@ -3164,6 +3166,7 @@
   });
   root.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && pv.classList.contains("on")) closeProduct();
+    else if (e.key === "Escape" && current) stopAnswer(true);
   });
   $(".reset").onclick = function () {
     setVoiceMode(false); stopSpeaking();
@@ -3261,10 +3264,64 @@
     e.preventDefault();
     unlockAudio();
     var t = input.value;
+    // Answering: the button is Stop. Stopped at once, and a new question typed meanwhile is asked.
+    if (current) {
+      stopAnswer(!t.trim());
+      if (!t.trim()) return;
+      input.value = "";
+      (function go(tries) {
+        if (busy && tries < 30) return setTimeout(function () { go(tries + 1); }, 100);
+        send(t, "text");
+      })(0);
+      return;
+    }
     input.value = "";
     sendBtn.disabled = true;
     send(t, "text");
   };
+
+  // ---------- stop ----------
+  // While an answer is written or read out, the send button is a Stop button
+  // (Esc too): the text stops where it is, the voice stops, the server stops
+  // writing. In a voice chat the mic then listens for what they want instead.
+  function stopAnswer(listenAfter) {
+    if (!current) return;
+    var wasVoice = voiceMode;
+    current.stop();
+    current = null;
+    stopBarge();
+    stopCloudWatch();
+    stopSpeaking();
+    setMood("");
+    if (wasVoice && listenAfter) {
+      silentRetries = 0;
+      stopNote = true;
+      (function go(tries) {
+        if (busy && tries < 30) return setTimeout(function () { go(tries + 1); }, 100);
+        if (!voiceMode || current) return;
+        if (!listening) listen();
+        setStatus("Listening… I've stopped, go ahead");
+      })(0);
+    } else {
+      if (wasVoice) setVoiceMode(false);
+      setStatus("Stopped.");
+    }
+    syncStop();
+  }
+  var stopShown = false, stopNote = false;
+  function syncStop() {
+    var on = !!current;
+    if (on !== stopShown) {
+      stopShown = on;
+      sendBtn.classList.toggle("stopnow", on);
+      sendBtn.innerHTML = icon(on ? "stop" : "send");
+      sendBtn.setAttribute("aria-label", on ? "Stop" : "Send");
+      sendBtn.title = on ? "Stop" : "";
+      if (!on) sendBtn.disabled = busy || !input.value.trim();
+    }
+    if (on) sendBtn.disabled = false;
+  }
+  setInterval(syncStop, 120);
 
   // The mascot: a smiling Prestige cooker. Its class (listen, think, talk, yay) sets the animation.
   function cooker(cls) {
@@ -3286,6 +3343,7 @@
       close: '<path d="M18 6 6 18M6 6l12 12"/>',
       mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
       send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
+      stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
       speaker: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
       reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
       expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
