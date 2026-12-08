@@ -1026,7 +1026,10 @@
     }, 45000);
   }
 
-  function setStatus(t) { statusEl.textContent = t || ""; stageMsg.textContent = t || ""; }
+  function setStatus(t) {
+    if (micAsking === 2 && /^Listening/.test(t || "")) t = MIC_ASK; // the browser's question is still open
+    statusEl.textContent = t || ""; stageMsg.textContent = t || "";
+  }
 
   // ---------- the cooker's mood ----------
   var mood = "", cheerTimer;
@@ -1649,6 +1652,15 @@
   // (its own rule; a page can't change it), so a customer who allowed it
   // before is told once how to stop the question.
   var MIC_KEY = "prestige-mic-ok", TIP_KEY = "prestige-mic-tip", micAskedBefore = false;
+  // The mic's states, each with its own words (docs/microphone-permission.md):
+  //   granted    allowed: listens at once, nothing asked
+  //   asking     the browser's Allow/Cancel question is open: "Tap Allow…", never "Listening…"
+  //   cancelled  they tapped Cancel (the browser will ask again): "Tap the mic again and choose Allow"
+  //   blocked    turned off for the site, or taken away later: the steps to turn it on
+  //   no mic     no microphone on the device: type instead
+  //   busy       another app (a call, a recording) has it: close that and tap again
+  // micAsking: 0 not asking, 1 asking but nothing shown yet (it may already be allowed), 2 question on screen.
+  var micAsking = 0, MIC_ASK = "Tap Allow to use the microphone…";
   var IOS_SAFARI = IOS && !/CriOS|FxiOS|EdgiOS|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
   function micState(done) {
     try { navigator.permissions.query({ name: "microphone" }).then(function (p) { done(p.state); }, function () { done(""); }); } catch (e) { done(""); }
@@ -1668,7 +1680,11 @@
     if (current) { current.stop(); current = null; }
     setVoiceMode(false);
     setMood("");
-    if (e && e.name !== "NotAllowedError" && e.name !== "SecurityError") { setStatus("The microphone isn't working right now. Please type your question."); return; }
+    micAsking = 0;
+    var name = (e && e.name) || "";
+    if (/NotFound|DevicesNotFound|Overconstrained/.test(name)) { setStatus("No microphone found on this device. Please type your question."); return; }
+    if (/NotReadable|TrackStart|AbortError/.test(name)) { setStatus("The microphone is in use by another app (a call or a recording). Close it, then tap the mic again."); return; }
+    if (name !== "NotAllowedError" && name !== "SecurityError") { setStatus("The microphone isn't working right now. Please type your question."); return; }
     micState(function (state) {
       if (state === "denied" || (IOS && micAskedBefore)) { setStatus("Microphone is off for this site."); bubble("bot", micHelp(true)); }
       else setStatus("No microphone access. Tap the mic again and choose Allow.");
@@ -1685,9 +1701,18 @@
     // Allowed on an earlier visit, and asked again now: an iPhone. Said once (twice at most) how to stop it.
     try { micAskedBefore = localStorage.getItem(MIC_KEY) === "1"; } catch (e) {}
     var askState = "";
-    if (IOS_SAFARI && micAskedBefore) micState(function (st) { askState = st; });
+    // Already allowed: nothing to say. Otherwise the browser's question is on
+    // screen until they answer it, and the status says so instead of "Listening…".
+    micAsking = 1;
+    var showAsk = function () { if (micAsking === 1 && recorder === r) { micAsking = 2; setStatus(MIC_ASK); } };
+    micState(function (st) { askState = st; if (st !== "granted") showAsk(); });
+    setTimeout(showAsk, 1500); // the browser didn't say (older Safari) and still no mic: a question is open
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: !useCloud(), channelCount: 1 } }).then(function (stream) {
       if (recorder !== r) { stream.getTracks().forEach(function (k) { k.stop(); }); return; }
+      var asked = micAsking === 2;
+      micAsking = 0;
+      if (asked && statusEl.textContent === MIC_ASK) setStatus(listening ? "Listening… take your time" : "");
+      watchMic(r, stream);
       try {
         localStorage.setItem(MIC_KEY, "1");
         var tips = Number(localStorage.getItem(TIP_KEY) || 0);
@@ -1715,15 +1740,24 @@
     }).catch(function (e) {
       problem("mic_blocked", e ? (e.name || "") + ": " + (e.message || "") : "");
       if (recorder !== r) return;
+      micAsking = 0;
       recorder = null;
       try { ctx.close(); } catch (e) {}
       if (phone) cancelPhone();
       micRefused(e);
     });
   }
+  // Allowed, then taken away in the browser's settings while the chat is open:
+  // stop listening and show how to turn it back on.
+  function watchMic(r, stream) {
+    var lost = function () { if (recorder === r) micState(function (st) { if (st === "denied" && recorder === r) micRefused({ name: "NotAllowedError" }); }); };
+    try { stream.getAudioTracks().forEach(function (k) { k.addEventListener("ended", lost); }); } catch (e) {}
+    try { navigator.permissions.query({ name: "microphone" }).then(function (p) { p.onchange = function () { if (p.state === "denied") lost(); }; }, function () {}); } catch (e) {}
+  }
   function stopRecorder() {
     var r = recorder;
     recorder = null;
+    micAsking = 0;
     if (!r) return;
     try { if (r.node) r.node.disconnect(); } catch (e) {}
     try { if (r.stream) r.stream.getTracks().forEach(function (k) { k.stop(); }); } catch (e) {}

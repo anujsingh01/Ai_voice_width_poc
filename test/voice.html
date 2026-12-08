@@ -56,10 +56,28 @@
     if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
     // Counts: how often the mic was opened and let go (an iPhone lets go of it while the voice plays).
     T.gum = 0; T.micStops = 0;
-    // T.gumRefuse: the customer says no (or the site's mic is off); T.permState: what the browser says about the mic.
-    navigator.mediaDevices.getUserMedia = function () { T.gum++; if (T.gumRefuse) { var err = new Error("Permission denied"); err.name = "NotAllowedError"; return Promise.reject(err); } return Promise.resolve({ getTracks: function () { return [{ stop: function () { T.micStops++; } }]; } }); };
+    // T.gumRefuse: the customer says no (or the site's mic is off); T.gumError: another failure by its
+    // name (NotFoundError: no mic, NotReadableError: busy); T.gumHold: the browser's Allow/Cancel
+    // question stays open until T.allowMic(); T.permState: what the browser says about the mic;
+    // T.revokeMic(): the mic is taken away in the browser's settings while the chat is open.
+    T.permObjs = [];
+    var micTrack = function () { var t = { ended: [], stop: function () { T.micStops++; }, addEventListener: function (n, f) { if (n === "ended") t.ended.push(f); } }; T.tracks.push(t); return t; };
+    T.tracks = [];
+    var micStream = function () { var t = micTrack(); return { getTracks: function () { return [t]; }, getAudioTracks: function () { return [t]; } }; };
+    navigator.mediaDevices.getUserMedia = function () {
+      T.gum++;
+      if (T.gumRefuse || T.gumError) { var err = new Error("refused"); err.name = T.gumError || "NotAllowedError"; return Promise.reject(err); }
+      if (T.gumHold) return new Promise(function (ok) { T.allowMic = function () { T.gumHold = false; T.permState = "granted"; ok(micStream()); }; });
+      return Promise.resolve(micStream());
+    };
     T.permState = "granted";
-    try { Object.defineProperty(navigator, "permissions", { value: { query: function () { return Promise.resolve({ state: T.permState }); } }, configurable: true }); } catch (e) {}
+    try { Object.defineProperty(navigator, "permissions", { value: { query: function () { var o = { state: T.permState, onchange: null }; T.permObjs.push(o); return Promise.resolve(o); } }, configurable: true }); } catch (e) {}
+    T.revokeMic = function () {
+      T.permState = "denied";
+      T.permObjs.forEach(function (o) { o.state = "denied"; if (o.onchange) o.onchange(); });
+      T.tracks.forEach(function (t) { t.ended.forEach(function (f) { f(); }); });
+    };
+    if (/^scribeMicRevisit/.test(scenario)) localStorage.setItem("prestige-mic-ok", "1");
     if (/^scribeIphoneMicTip/.test(scenario)) { localStorage.setItem("prestige-mic-ok", "1"); localStorage.removeItem("prestige-mic-tip"); T.permState = "prompt"; }
     var FakeAC = function () { this.sampleRate = 16000; this.destination = {}; };
     FakeAC.prototype.createMediaStreamSource = function () { return { connect: function () {}, disconnect: function () {} }; };
@@ -1279,6 +1297,55 @@ var SCENARIOS = {
     mic.click(); // the click that follows letting go must not turn the mic off
     var ok = await T.cloudBack(1, 15000);
     return [held && sentEarly === 0 && ok && T.asked().length === 1 && /I need a cooker for six people/.test(T.asked()[0]), "held " + held + ", sent before letting go " + sentEarly + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeMicAsking: { what: "First visit, the browser's Allow/Cancel question is on screen: it says \"Tap Allow…\", never \"Listening…\"; once allowed it listens and answers", run: async function () {
+    T.permState = "prompt"; T.gumHold = true;
+    await T.startVoice();
+    await T.sleep(1200);
+    var asking = T.status();
+    T.allowMic();
+    var ok = await T.until(function () { return T.cloudListening() && /^Listening/.test(T.status()); }, 5000);
+    await T.scribeSay("I need a cooker for four people");
+    var back = await T.cloudBack(1, 20000);
+    return [/Tap Allow/.test(asking) && ok && back, "while asking " + JSON.stringify(asking) + ", listening once allowed " + ok + ", answered " + back];
+  } },
+  scribeMicRevisit: { what: "Allowed on an earlier visit (Chrome keeps it): the first tap listens straight away, no \"Tap Allow\", no tip, no settings steps", run: async function () {
+    T.permState = "granted";
+    var seen = [];
+    var watch = setInterval(function () { seen.push(T.status()); }, 50);
+    await T.startVoice();
+    var ok = await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.sleep(400);
+    clearInterval(watch);
+    var asked = seen.some(function (t) { return /Tap Allow|choose Allow/.test(t); });
+    var extra = [].slice.call(T.root().querySelectorAll(".m.bot")).some(function (b) { return /Website Settings|Permissions|Microphone/.test(b.textContent); });
+    return [ok && !asked && !extra && T.gum === 1 && /^Listening/.test(T.status()), "listening " + ok + ", mic opened " + T.gum + "x, asked to allow " + asked + ", extra message " + extra + ", status " + JSON.stringify(T.status())];
+  } },
+  scribeMicNoDevice: { what: "No microphone on the device: it says so and to type, and doesn't look like it listens or talk about permission", run: async function () {
+    T.gumError = "NotFoundError";
+    await T.startVoice();
+    await T.sleep(800);
+    var live = T.root().querySelector(".mic").classList.contains("live"), status = T.status();
+    return [!live && /No microphone found/.test(status), "mic lit " + live + ", status " + JSON.stringify(status)];
+  } },
+  scribeMicBusy: { what: "Another app has the microphone (a call): it says so and to tap again after closing it; tapping again then works", run: async function () {
+    T.gumError = "NotReadableError";
+    await T.startVoice();
+    await T.sleep(800);
+    var live = T.root().querySelector(".mic").classList.contains("live"), status = T.status();
+    T.gumError = "";
+    T.root().querySelector(".mic").click();
+    var ok = await T.until(function () { return T.cloudListening(); }, 5000);
+    return [!live && /in use by another app/.test(status) && ok, "mic lit " + live + ", status " + JSON.stringify(status) + ", works after " + ok];
+  } },
+  scribeMicRevoked: { what: "Allowed, then turned off in the browser's settings while the chat is open: listening stops and it shows how to turn it back on", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    T.revokeMic();
+    await T.sleep(800);
+    var live = T.root().querySelector(".mic").classList.contains("live"), status = T.status();
+    var help = [].slice.call(T.root().querySelectorAll(".m.bot")).some(function (b) { return /Microphone/.test(b.textContent) && /Allow/.test(b.textContent); });
+    return [!live && /off for this site/.test(status) && help, "mic lit " + live + ", status " + JSON.stringify(status) + ", how-to shown " + help];
   } },
   scribeMicBlocked: { what: "The site's microphone is turned off in the browser: no \"Listening…\" without a mic; it says how to turn it on, and once allowed the mic works", run: async function () {
     T.gumRefuse = true; T.permState = "denied";
