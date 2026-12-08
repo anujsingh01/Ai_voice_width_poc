@@ -21,6 +21,7 @@ const FIELDS = {
   WHATSAPP_TEMPLATE_LANG: /^[a-z]{2,3}(_[A-Z]{2})?$/,
   FREE_QUESTIONS: /^\d{1,3}$/,
   VERIFIED_DAILY: /^\d{1,4}$/,
+  REVIEW_AI: /^(on|off)$/,
 };
 const SECRET = new Set(["ANTHROPIC_API_KEY", "GOOGLE_TTS_API_KEY", "ELEVENLABS_API_KEY", "WHATSAPP_TOKEN", "REPORT_TOKEN"]);
 // Keys copied from a website often bring a space, a line break, quotes or an

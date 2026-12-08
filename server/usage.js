@@ -42,7 +42,7 @@ export class Usage {
     this.failDir = path.join(dir, "..", "failures");
     fs.mkdirSync(dir, { recursive: true });
     this.monthKey = day().slice(0, 7);
-    const month = this.read(31).filter((e) => e.type === "msg" && day(e.t).startsWith(this.monthKey));
+    const month = this.read(31).filter((e) => (e.type === "msg" || e.type === "review") && day(e.t).startsWith(this.monthKey));
     this.monthSpend = month.reduce((s, e) => s + e.cost, 0);
     // What the smart model (Sonnet) has used, for its own monthly budget.
     this.monthSmartSpend = month.filter((e) => e.tier === "smart").reduce((s, e) => s + e.cost, 0);
@@ -121,6 +121,14 @@ export class Usage {
   // "verified". Each code sent is a paid WhatsApp authentication message.
   verify(type, visitor) {
     this.write({ t: Date.now(), type, v: ID.test(String(visitor)) ? visitor : "unknown" });
+  }
+
+  // The answer review's AI check (review.js): what it cost, counted in the month's spend.
+  review(cost) {
+    const month = day().slice(0, 7);
+    if (month !== this.monthKey) Object.assign(this, { monthKey: month, monthSpend: 0, monthSmartSpend: 0 });
+    this.monthSpend += cost;
+    this.write({ t: Date.now(), type: "review", cost: Math.round(cost * 1e6) / 1e6 });
   }
 
   // A ready answer sent from the answer cache (cache.js): no model, no cost.
@@ -240,6 +248,7 @@ export class Usage {
         // monthly average, the same traffic the cost plan used.
         forecastMonthly: chatShare != null && costPerChat != null && monthlyVisits ? round(monthlyVisits * chatShare * costPerChat, 0) : null,
         monthToDateSpend: round(this.monthSpend, 2),
+        reviewCost: round(events.filter((e) => e.type === "review").reduce((s, e) => s + e.cost, 0), 2),
         sonnetMonthToDateSpend: round(this.monthSmartSpend, 2),
       },
     };

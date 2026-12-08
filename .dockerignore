@@ -13,3 +13,5 @@ deploy
 *.pdf
 models
 data/failures
+data/answers
+data/callbacks.json*

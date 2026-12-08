@@ -35,7 +35,7 @@
 <body>
   <main>
     <h1>Assistant pilot report</h1>
-    <p class="sub">Real numbers from the live chat, next to the figures the cost plan assumed. <a href="/admin.html" style="color:#c8102e">Settings →</a></p>
+    <p class="sub">Real numbers from the live chat, next to the figures the cost plan assumed. <a href="/review.html" style="color:#c8102e">Answer review →</a> · <a href="/admin.html" style="color:#c8102e">Settings →</a></p>
     <div class="bar">
       <input id="token" type="password" placeholder="Report password" autocomplete="current-password" />
       <select id="days"><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="30">Last 30 days</option></select>
@@ -88,7 +88,7 @@
       tile("WhatsApp check", num(t.verified) + " confirmed", num(t.askedToVerify) + " shoppers reached the free limit · " + num(t.codesSent) + " codes sent (about ₹" + (t.codesSent * 0.115 * 1.18).toFixed(0) + " at ₹0.115 + GST each)");
       tile("Ready answers (instant, free)", pct(t.readyShare), num(t.ready) + " of " + num(t.messages) + " replies came from a stored answer whose store data hadn't changed");
       tile("Forecast per month", usd(t.forecastMonthly), "our chat share × our cost per chat × " + num(r.monthlyVisits) + " visits (Semrush)", true);
-      tile("Spent this month", usd(t.monthToDateSpend, 2), "Sonnet " + usd(t.sonnetMonthToDateSpend, 2) + " of its " + usd(r.sonnetBudget) + " budget · hard limit " + usd(r.budget));
+      tile("Spent this month", usd(t.monthToDateSpend, 2), "Sonnet " + usd(t.sonnetMonthToDateSpend, 2) + " of its " + usd(r.sonnetBudget) + " budget · hard limit " + usd(r.budget) + (t.reviewCost ? " · answer checks " + usd(t.reviewCost, 2) + " in this period" : ""));
       var rows = r.rows.map(function (x) {
         return "<tr><td>" + x.day + "</td><td>" + num(x.visitors) + "</td><td>" + num(x.opened) + "</td><td>" + num(x.chatted) +
           "</td><td>" + (x.visitors ? pct(x.chatted / x.visitors) : "–") + "</td><td>" + num(x.messages) + "</td><td>" + num(x.onHaiku) +

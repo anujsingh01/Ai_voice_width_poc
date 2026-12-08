@@ -188,6 +188,19 @@ The reply is caught by rules (`server/callbacks.js`), not left to the model: a 1
 
 Requests are kept in `data/callbacks.json` (the data volume in Docker, not in git) with the conversation that led to them, and listed at the top of `/report.html` ("Customers waiting for a call back") with tap-to-call and mailto links and a Done button. Done requests are deleted after 30 days. Someone has to check that list: nothing is emailed or messaged to the team yet.
 
+## Answer review (which questions weren't answered well)
+
+`/review.html` (same password as the report; linked from Settings and the report) lists every answer the assistant gave in the last 1-30 days, scored out of 100, lowest first, with the question, the conversation before it, the answer as the customer saw it, the product cards, and what the customer said next. Tiles and problem chips filter it: Need review (under 70), Couldn't answer, Customer unhappy, Marked to fix, or one kind of problem.
+
+The score (`server/review.js`) starts at 100 and drops for:
+- checks on the answer, against the catalogue: an error or nothing shown, a call back offered because it had no answer, a dead end ("I couldn't find…"), a ₹ price no product has (or one of a product it didn't link), a link that isn't a store page, an out-of-stock product offered as available, a phone number that isn't the store's, "tap Add to cart on the card" with no card, bot phrases, popularity claims, too long, links read aloud, Hindi letters in an English-letters reply, slow first words;
+- what the customer said next: "no, I said…", the same question again, "this is useless", asking for a person;
+- the AI check (on by default, Settings → Answer review): Haiku reads the conversation, the answer and the product pages it used, scores it 1-5 and says in a line what was wrong. Well under $0.001 an answer, counted in the monthly budget, skipped near the hard limit, at most `REVIEW_AI_DAILY` (default 3000) a day. In Demo mode it uses the Claude app.
+
+Mark an answer **Needs fixing**, **Fine** or **Fixed**, and add a note ("it should have said…"; a note on its own marks it to fix). **Copy the answers marked "Needs fixing"** puts them on the clipboard as plain text, ready to paste to the developer.
+
+Answers are kept in `data/answers/` (the data volume, not in git or the image) for 30 days, with customers' phone numbers and e-mails taken out (the store's own customer-care contacts stay). `ANSWER_LOG=off` (or `FAILURE_TEXT=off`) keeps no words at all.
+
 ## Pilot report and spending guard
 
 The widget counts, with a random id per browser and no personal data:

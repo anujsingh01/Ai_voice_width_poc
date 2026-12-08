@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Answer Review</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #faf7f2; color: #1f1b1a; }
+    main { max-width: 1040px; margin: 0 auto; padding: 40px 16px 80px; line-height: 1.5; }
+    h1 { color: #c8102e; margin: 0 0 4px; }
+    h2 { font-size: 18px; margin: 28px 0 8px; }
+    a { color: #c8102e; }
+    .sub { color: #5a514c; margin: 0 0 24px; }
+    .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 20px; }
+    input, select, button { font: inherit; font-size: 15px; border: 1px solid #d9cfc6; background: #fff; border-radius: 8px; padding: 7px 12px; }
+    button { cursor: pointer; }
+    button.primary { background: #c8102e; border-color: #c8102e; color: #fff; }
+    #q { flex: 1 1 200px; min-width: 0; }
+    label.check { display: flex; gap: 6px; align-items: center; font-size: 14px; color: #5a514c; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 8px; }
+    .tile { background: #fff; border: 1px solid #e5ddd5; border-radius: 12px; padding: 14px 16px; cursor: pointer; text-align: left; }
+    .tile:hover { border-color: #c8102e; }
+    .tile.on { border-color: #c8102e; box-shadow: 0 0 0 2px #c8102e22; }
+    .tile .k { font-size: 13px; color: #5a514c; }
+    .tile .v { font-size: 28px; font-weight: 700; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip { font-size: 14px; padding: 5px 12px; border-radius: 99px; background: #fff; border: 1px solid #e5ddd5; }
+    .chip.on { background: #c8102e; color: #fff; border-color: #c8102e; }
+    .chip b { margin-left: 4px; }
+    .msg { padding: 12px 14px; border-radius: 10px; background: #fff8e1; border: 1px solid #ffe082; margin-bottom: 16px; display: none; }
+    .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 20px 0 12px; }
+    .tools .n { color: #5a514c; font-size: 14px; }
+    .item { background: #fff; border: 1px solid #e5ddd5; border-radius: 12px; padding: 16px; margin-bottom: 12px; display: grid; grid-template-columns: 64px 1fr; gap: 16px; }
+    .item.fix { border-color: #c8102e; }
+    .item.fine, .item.fixed { opacity: .6; }
+    .score { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; font-weight: 700; color: #fff; }
+    .s-bad { background: #b3261e; } .s-mid { background: #b26a00; } .s-ok { background: #2e7d32; }
+    .meta { font-size: 13px; color: #6b625d; margin-bottom: 6px; }
+    .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #f1eae2; color: #5a514c; margin-left: 4px; }
+    .issues { margin: 0 0 10px; padding: 0; list-style: none; }
+    .issues li { font-size: 14px; padding: 2px 0; }
+    .issues .lv { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+    .lv-critical, .lv-serious { background: #b3261e; } .lv-major { background: #b26a00; } .lv-minor { background: #9e958f; }
+    .issues .d { color: #6b625d; }
+    .turn { font-size: 15px; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .turn .who { font-weight: 600; font-size: 13px; color: #6b625d; display: block; }
+    .turn.cust { background: #f6f1ea; border-radius: 10px; padding: 8px 12px; }
+    .turn.bot { padding: 4px 12px; border-left: 3px solid #e5ddd5; }
+    details { font-size: 14px; color: #5a514c; margin: 4px 0; }
+    details .turn { font-size: 14px; }
+    .next { font-size: 14px; color: #5a514c; margin-top: 6px; }
+    .act { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    .act button { font-size: 14px; padding: 5px 12px; }
+    .act button.on { background: #1f1b1a; color: #fff; border-color: #1f1b1a; }
+    .act input { flex: 1 1 240px; font-size: 14px; }
+    .empty { background: #fff; border: 1px solid #e5ddd5; border-radius: 12px; padding: 24px; color: #5a514c; }
+    @media (max-width: 560px) { .item { grid-template-columns: 1fr; gap: 8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Answer review</h1>
+    <p class="sub">Every answer the assistant gave, scored out of 100, lowest first. Mark the ones that need fixing, then copy them and send them to your developer. <a href="/report.html">Pilot report →</a> · <a href="/admin.html">Settings →</a></p>
+    <div class="bar">
+      <input id="token" type="password" placeholder="Password" autocomplete="current-password" />
+      <select id="days"><option value="1">Today and yesterday</option><option value="7" selected>Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select>
+      <select id="mode"><option value="">Text and voice</option><option value="text">Text only</option><option value="voice">Voice only</option></select>
+      <input id="q" type="search" placeholder="Search questions and answers" />
+      <label class="check"><input type="checkbox" id="tests" /> Include test chats</label>
+      <button class="primary" id="load">Show</button>
+    </div>
+    <div id="msg" class="msg"></div>
+    <div id="tiles" class="tiles"></div>
+    <h2>Most common problems</h2>
+    <div id="chips" class="chips"></div>
+    <div class="tools">
+      <button class="primary" id="copy">Copy the answers marked “Needs fixing”</button>
+      <span class="n" id="count"></span>
+    </div>
+    <div id="list"></div>
+  </main>
+  <script>
+    var $ = function (id) { return document.getElementById(id); };
+    try { $("token").value = sessionStorage.getItem("report-token") || ""; } catch (e) {}
+    var data = null, view = "review", kind = "";
+    var VIEWS = {
+      review: { k: "Need review", test: function (e) { return e.score < 70; } },
+      unanswered: { k: "Couldn't answer", test: function (e) { return has(e, ["unanswered", "dead_end", "error"]); } },
+      unhappy: { k: "Customer unhappy", test: function (e) { return has(e, ["corrected", "asked_again", "frustrated", "wants_person"]); } },
+      fix: { k: "Marked to fix", test: function (e) { return e.mark && e.mark.status === "fix"; } },
+      all: { k: "All answers", test: function () { return true; } },
+    };
+    function has(e, kinds) { return e.issues.some(function (x) { return kinds.indexOf(x.kind) >= 0; }); }
+    function esc(t) { var d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
+    // Links and bold as the customer saw them.
+    function rich(t) {
+      return esc(t).replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    }
+    function authed() { var t = $("token").value.trim(); return t ? { Authorization: "Bearer " + t } : {}; }
+    function say(t) { var m = $("msg"); m.textContent = t; m.style.display = t ? "block" : "none"; }
+
+    function load() {
+      try { sessionStorage.setItem("report-token", $("token").value.trim()); } catch (e) {}
+      fetch("/api/answers?days=" + $("days").value + ($("tests").checked ? "&tests=1" : ""), { headers: authed() })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Could not load the answers"); return j; }); })
+        .then(function (j) {
+          data = j;
+          say(j.on ? "" : "Answers aren't being kept on this server (ANSWER_LOG=off), so there is nothing to review.");
+          render();
+        })
+        .catch(function (e) { say(e.message); });
+    }
+
+    function shown() {
+      var q = $("q").value.trim().toLowerCase(), m = $("mode").value;
+      return data.items.filter(function (e) {
+        if (m && e.mode !== m) return false;
+        if (kind && !has(e, [kind])) return false;
+        if (!kind && !VIEWS[view].test(e)) return false;
+        if (q && (e.q + " " + e.reply + " " + e.prev.map(function (p) { return p.text; }).join(" ")).toLowerCase().indexOf(q) < 0) return false;
+        return true;
+      });
+    }
+
+    function render() {
+      if (!data) return;
+      var s = data.summary, items = data.items;
+      var tiles = [
+        ["all", "Answers", s.answers + "", s.conversations + " conversations"],
+        ["all", "Average score", s.averageScore == null ? "–" : s.averageScore + ""],
+        ["review", "Need review", s.needsReview + "", "score under 70"],
+        ["unanswered", "Couldn't answer", s.unanswered + ""],
+        ["unhappy", "Customer unhappy", s.customerUnhappy + "", "corrected it, asked again, or asked for a person"],
+        ["fix", "Marked to fix", s.toFix + ""],
+      ];
+      $("tiles").innerHTML = tiles.map(function (t, i) {
+        return '<button class="tile' + (!kind && view === t[0] && i !== 1 ? " on" : "") + '" data-view="' + t[0] + '"' + (t[3] ? ' title="' + esc(t[3]) + '"' : "") + '><div class="k">' + esc(t[1]) + '</div><div class="v">' + esc(t[2]) + "</div></button>";
+      }).join("");
+      var kinds = Object.keys(data.problems).sort(function (a, b) { return data.problems[b] - data.problems[a]; });
+      $("chips").innerHTML = kinds.length ? kinds.map(function (k) {
+        return '<button class="chip' + (kind === k ? " on" : "") + '" data-kind="' + k + '">' + esc(data.kinds[k] || k) + "<b>" + data.problems[k] + "</b></button>";
+      }).join("") : '<span class="sub">No problems found in this period.</span>';
+      if (data.ai) $("chips").insertAdjacentHTML("beforeend", '<span class="chip" style="border:0;background:none;color:#6b625d">AI check read ' + s.aiChecked + " of " + s.answers + " answers" + (s.aiCost ? " ($" + s.aiCost.toFixed(4) + ")" : "") + "</span>");
+      var list = shown();
+      $("count").textContent = "Showing " + list.length + " of " + items.length + " answers · " + (kind ? (data.kinds[kind] || kind) : VIEWS[view].k);
+      $("copy").textContent = "Copy the " + s.toFix + " answer" + (s.toFix === 1 ? "" : "s") + " marked “Needs fixing”";
+      $("copy").disabled = !s.toFix;
+      $("list").innerHTML = list.length ? list.slice(0, 300).map(item).join("") : '<div class="empty">Nothing here for this period. ' + (view === "review" && !kind ? "Every answer scored 70 or more." : "") + "</div>";
+    }
+
+    function item(e) {
+      var when = new Date(e.t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+      var cls = e.score < 50 ? "s-bad" : e.score < 70 ? "s-mid" : "s-ok";
+      var st = e.mark && e.mark.status;
+      var page = e.page ? ' · on <a href="' + esc(e.page) + '" target="_blank" rel="noopener">' + esc(e.page.replace(/^https:\/\/shop\.ttkprestige\.com\//, "").slice(0, 60)) + "</a>" : "";
+      var tags = (e.mode === "voice" ? '<span class="tag">voice</span>' : '<span class="tag">text</span>') + (e.lang ? '<span class="tag">' + esc(e.lang) + "</span>" : "") + (e.test ? '<span class="tag">test</span>' : "") + (e.source === "fast" ? '<span class="tag" title="Written from the store data without the AI">instant reply</span>' : e.source === "ready" ? '<span class="tag" title="A stored answer sent again">stored answer</span>' : "");
+      var issues = e.issues.length ? '<ul class="issues">' + e.issues.map(function (x) {
+        return '<li><span class="lv lv-' + x.level + '"></span>' + esc(data.kinds[x.kind] || x.kind) + (x.detail ? ' <span class="d">· ' + esc(x.detail) + "</span>" : "") + "</li>";
+      }).join("") + "</ul>" : '<ul class="issues"><li><span class="lv" style="background:#2e7d32"></span>No problems found' + (e.ai ? " (AI check: 5 of 5)" : "") + "</li></ul>";
+      var before = e.prev.length ? "<details><summary>Earlier in this chat (" + e.prev.length + ")</summary>" + e.prev.map(function (p) {
+        return '<div class="turn ' + (p.role === "user" ? "cust" : "bot") + '"><span class="who">' + (p.role === "user" ? "Customer" : "Assistant") + "</span>" + rich(p.text) + "</div>";
+      }).join("") + "</details>" : "";
+      return '<div class="item ' + (st || "") + '" data-id="' + e.id + '"><div><div class="score ' + cls + '" title="Score out of 100">' + e.score + "</div></div><div>" +
+        '<div class="meta">' + esc(when) + " " + tags + page + (e.firstMs ? " · first words " + (e.firstMs / 1000).toFixed(1) + " s" : "") + "</div>" + issues + before +
+        '<div class="turn cust"><span class="who">Customer</span>' + esc(e.q) + "</div>" +
+        '<div class="turn bot"><span class="who">Assistant</span>' + (rich(e.reply) || "<i>(nothing)</i>") + (e.cards.length ? '<div class="next">Cards shown: ' + e.cards.map(function (u) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u.replace(/^https:\/\/shop\.ttkprestige\.com\//, "").slice(0, 50)) + "</a>"; }).join(", ") + "</div>" : "") + "</div>" +
+        (e.next ? '<div class="next">Customer then said: “' + esc(e.next) + "”</div>" : "") +
+        '<div class="act"><button data-mark="fix" class="' + (st === "fix" ? "on" : "") + '">Needs fixing</button><button data-mark="fine" class="' + (st === "fine" ? "on" : "") + '">Fine</button>' + (st === "fix" || st === "fixed" ? '<button data-mark="fixed" class="' + (st === "fixed" ? "on" : "") + '">Fixed</button>' : "") +
+        '<input data-note placeholder="Note for the developer (what should it have said?)" value="' + esc(e.mark && e.mark.note || "") + '"></div></div></div>';
+    }
+
+    function find(id) { for (var i = 0; i < data.items.length; i++) if (data.items[i].id === id) return data.items[i]; }
+    function mark(id, status, note) {
+      var e = find(id);
+      e.mark = status || note ? { status: status, note: note } : undefined;
+      data.summary.toFix = data.items.filter(function (x) { return x.mark && x.mark.status === "fix"; }).length;
+      fetch("/api/answers/mark", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authed()), body: JSON.stringify({ id: id, status: status, note: note }) })
+        .then(function (r) { if (!r.ok) say("Couldn't save that mark. Please try again."); });
+    }
+
+    $("tiles").onclick = function (ev) {
+      var b = ev.target.closest("[data-view]"); if (!b) return;
+      view = b.getAttribute("data-view"); kind = ""; render();
+    };
+    $("chips").onclick = function (ev) {
+      var b = ev.target.closest("[data-kind]"); if (!b) return;
+      var k = b.getAttribute("data-kind"); kind = kind === k ? "" : k; render();
+    };
+    $("list").onclick = function (ev) {
+      var b = ev.target.closest("[data-mark]"); if (!b) return;
+      var box = b.closest(".item"), id = box.getAttribute("data-id"), e = find(id);
+      var now = e.mark && e.mark.status, want = b.getAttribute("data-mark");
+      var y = box.getBoundingClientRect().top;
+      mark(id, now === want ? undefined : want, box.querySelector("[data-note]").value.trim());
+      render();
+      // Keep the next answer under the mouse when this one drops out of the list.
+      var again = document.querySelector('[data-id="' + id + '"]');
+      if (again) window.scrollBy(0, again.getBoundingClientRect().top - y);
+    };
+    $("list").addEventListener("change", function (ev) {
+      if (!ev.target.hasAttribute("data-note")) return;
+      var id = ev.target.closest(".item").getAttribute("data-id"), e = find(id), note = ev.target.value.trim();
+      // A note on its own marks the answer to fix: that's why someone writes one.
+      mark(id, (e.mark && e.mark.status) || (note ? "fix" : undefined), note);
+      render();
+    });
+
+    // Plain text for pasting into a message to the developer.
+    $("copy").onclick = function () {
+      var list = data.items.filter(function (e) { return e.mark && e.mark.status === "fix"; });
+      var text = list.map(function (e, i) {
+        var when = new Date(e.t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+        return [
+          (i + 1) + ". Score " + e.score + " · " + when + " · " + e.mode + (e.lang ? " · " + e.lang : "") + (e.page ? " · page " + e.page : ""),
+          e.prev.length ? "Earlier:\n" + e.prev.map(function (p) { return "  " + (p.role === "user" ? "Customer" : "Assistant") + ": " + p.text.replace(/\n+/g, " "); }).join("\n") : "",
+          "Customer: " + e.q,
+          "Assistant: " + e.reply,
+          e.next ? "Customer then said: " + e.next : "",
+          "Problems: " + (e.issues.map(function (x) { return (data.kinds[x.kind] || x.kind) + (x.detail ? " (" + x.detail + ")" : ""); }).join("; ") || "none found automatically"),
+          e.mark.note ? "Note: " + e.mark.note : "",
+        ].filter(Boolean).join("\n");
+      }).join("\n\n---\n\n");
+      var head = "Answers to fix from the Prestige assistant (" + list.length + "):\n\n";
+      navigator.clipboard.writeText(head + text).then(function () {
+        $("copy").textContent = "Copied " + list.length + " — paste it into your message";
+        setTimeout(render, 2500);
+      }, function () { say("The browser didn't allow copying. Select the answers and copy them by hand."); });
+    };
+
+    $("load").onclick = load;
+    $("days").onchange = load;
+    $("tests").onchange = load;
+    $("mode").onchange = render;
+    $("q").oninput = render;
+    load();
+  </script>
+</body>
+</html>

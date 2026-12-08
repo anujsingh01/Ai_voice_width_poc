@@ -272,7 +272,8 @@ function searchProducts(index, input) {
       // New-product tracking starts with the first weekly scrape; until a product carries a date, nothing is known.
       return index.docs.some((d) => d.firstSeen)
         ? "No products were added to the store in the last 45 days. Say so in a few words and show a well-discounted everyday product of that kind instead, without calling it popular."
-        : `Which products are new isn't known yet. Don't say whether there are new products: say you don't have the latest launches with you, offer to have our team get back to them about new launches (ask for their phone number or email), and meanwhile show one of these well-discounted products (with its price and link), without calling it popular or new.\n\n${searchProducts(index, { ...input, sort: "discount_high_to_low", limit: 3 })}`;
+        // Nothing named ("anything new?"): a good offer on the store's main line, not a mop.
+        : `Which products are new isn't known yet. These products are already searched for you, so don't search again; write one answer in this order: say you don't have the latest launches with you, show one of these well-discounted products (with its price and link) without calling it popular or new, and end with the offer to have our team get back to them about new launches, asking for their phone number or email as your last sentence.\n\n${searchProducts(index, { ...input, sort: "discount_high_to_low", limit: 3, ...(!String(input.query ?? "").trim() && !input.category ? { category: "Pressure Cookers" } : {}) })}`;
     }
     if (!found.length) return `${NONE}. Try other words, a broader category, or no price filter.`;
     // Facts about the whole line they named ("Svachh") or the whole category,

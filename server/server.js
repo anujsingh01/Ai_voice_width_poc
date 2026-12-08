@@ -19,7 +19,7 @@ import { ProductIndex, formatDoc, tokenize, wantsDetail, inductionOk } from "./s
 import { TOOLS, runTool, categoryList } from "./tools.js";
 import { plannerPrompt, plannerInput, parsePlan, runPlan } from "./planner.js";
 import { pickTier } from "./router.js";
-import { Usage } from "./usage.js";
+import { Usage, costOf } from "./usage.js";
 import { saveSettings, mask } from "./settings.js";
 import { AnswerCache, questionKey, fingerprint, normalize } from "./cache.js";
 import { Verify, whatsappReady } from "./verify.js";
@@ -28,6 +28,7 @@ import { startWhisper, transcribe } from "./stt.js";
 import { fastPlan, kindIn, needsIn } from "./fastlane.js";
 import { fastReply } from "./fastreply.js";
 import * as callbacks from "./callbacks.js";
+import { Review, GRADER, gradeInput, parseGrade } from "./review.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -84,6 +85,8 @@ const verify = new Verify(path.join(here, "..", "data", "verify"));
 const answers = new AnswerCache(path.join(here, "..", "data", "cache", "answers.json"));
 const index = new ProductIndex(path.join(here, "..", "data", "catalog.json"));
 callbacks.load(path.join(here, "..", "data"));
+// Every answer, scored, for /review.html (review.js). Its AI check is defined below.
+const review = new Review(path.join(here, "..", "data", "answers"), index, (input) => gradeAnswer(input));
 // "demo" answers through the Claude app on this computer (free, for showing it);
 // "live" through the API key. Without a key it is always demo.
 const mode = () => (process.env.MODE !== "demo" && process.env.ANTHROPIC_API_KEY ? "live" : "demo");
@@ -255,6 +258,32 @@ async function handleChat(req, res) {
   const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
   const pageNote = page?.kind === "product" ? `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)` : "";
   if (pageNote) last.content = `${pageNote}\n${last.content}`;
+  // Keep what was sent back, for the answer review (review.js).
+  const info = (res.reviewInfo = { source: "model" });
+  {
+    const sent = [], t0 = Date.now();
+    let firstAt = 0;
+    const keep = (c) => {
+      if (c == null || typeof c === "function") return;
+      const b = Buffer.isBuffer(c) ? c : Buffer.from(String(c));
+      sent.push(b);
+      if (!firstAt && /\p{L}/u.test(b.toString())) firstAt = Date.now();
+    };
+    const write = res.write.bind(res), end = res.end.bind(res);
+    res.write = (c, ...a) => (keep(c), write(c, ...a));
+    res.end = (c, ...a) => (keep(c), end(c, ...a));
+    res.on("finish", () => {
+      try {
+        review.record({
+          visitor: body.visitor, test: tester || isLocal(req) && /test/i.test(String(body.visitor)), mode: body.mode === "voice" ? "voice" : "text",
+          lang: chosen || spoken || wrote || "", page: page?.url, messages, asked, raw: Buffer.concat(sent).toString(),
+          firstMs: firstAt ? firstAt - t0 : null, totalMs: Date.now() - t0, info,
+        });
+      } catch (err) {
+        console.error("Answer review failed:", err.message);
+      }
+    });
+  }
 
   const spend = usage.monthSpend;
   if (spend >= monthlyBudget()) {
@@ -315,8 +344,10 @@ async function handleChat(req, res) {
   const userText = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
   const gasOnly = gasOnlyIn(messages.filter((m) => m.role === "user").map((m) => String(m.content)));
   const fast = callbackTurn || focusDoc || gasOnly || longTalk || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  info.callback = callbackTurn;
   const plan = callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
+  info.stage = plan?.stage;
   // Voice turns sent at a pause: first say whether the customer has finished.
   // If they haven't, stop here and let the widget keep listening.
   if (body.turnCheck) {
@@ -424,6 +455,7 @@ async function handleChat(req, res) {
   // and the store's data in milliseconds, no AI. null: the AI answers below.
   const quick = plan?.fast && process.env.FAST_REPLY !== "off" ? fastReply(index, plan, asked, { voice: body.mode === "voice", lastReply }) : null;
   if (quick) {
+    info.source = "fast";
     const ms = Math.max(1, Date.now() - started);
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
     if (body.turnCheck) res.write("\u0006");
@@ -446,6 +478,7 @@ async function handleChat(req, res) {
   const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote || (spoken ? "" : "latin"));
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
+    info.source = "ready";
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
     usage.ready({ visitor, mode: voice ? "voice" : "text", firstMs: Date.now() - started, stage: plan?.stage, style });
     if (process.env.DEBUG) console.log(`ready answer: ${JSON.stringify(qKey)}`);
@@ -964,6 +997,40 @@ function warmCli() {
     spares.set(`${model}:${voice}`, c);
   }
 }
+// The answer review's AI check (review.js): the cheap model reads the
+// question, the answer and the product pages, and scores it. Live mode pays
+// for it (counted in the monthly budget, skipped once that's reached); Demo
+// mode uses the Claude app on this computer.
+async function gradeAnswer(input) {
+  const prompt = gradeInput(input);
+  if (mode() === "live") {
+    if (usage.monthSpend >= monthlyBudget() * 0.95) return null;
+    const r = await api().messages.create({
+      model: FAST_MODEL, max_tokens: 200, thinking: { type: "disabled" }, output_config: { effort: "low" },
+      system: [{ type: "text", text: GRADER, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: prompt }],
+    });
+    const cost = costOf(r.model, r.usage);
+    usage.review(cost);
+    const g = parseGrade(r.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
+    return g && { ...g, cost: Math.round(cost * 1e6) / 1e6 };
+  }
+  const child = spawn(CLI, ["-p", "--model", CLI_FAST_MODEL, "--effort", "low", "--settings", JSON.stringify({ alwaysThinkingEnabled: false }), "--system-prompt", GRADER,
+    "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"], { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], env: CLI_ENV });
+  child.stdin.end(prompt);
+  let out = "";
+  child.stdout.on("data", (c) => (out += c));
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => child.kill(), 60000);
+    child.on("error", () => (clearTimeout(timer), resolve(null)));
+    child.on("close", () => {
+      clearTimeout(timer);
+      const g = parseGrade(out);
+      resolve(g && { ...g, cost: 0 });
+    });
+  });
+}
+
 // Speech to text (stt.js): Whisper on this machine, when it's installed.
 const stt = startWhisper(path.join(here, ".."));
 process.on("exit", () => { for (const c of spares.values()) c.kill(); stt?.child?.kill(); });
@@ -1014,6 +1081,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
   let buf = "", reply = "", errText = "", used = null;
   const seen = [...docs];
   const links = linkFixer(seen, res.latin);
+  let fed = "";
   // No words or searches from the Claude app for a while (in a test it once waited 15 minutes, likely
   // held back by the account's usage limit): give up rather than leave the
   // customer waiting. close -> finish() ends the reply with what's written, or an apology.
@@ -1058,12 +1126,15 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
           reply = "";
         }
         // A second text block ("…or email?" then "Meanwhile…") needs a space between them.
-        if (ev.type === "stream_event" && ev.event?.type === "content_block_start" && ev.event.content_block?.type === "text" && reply && !/\s$/.test(reply)) {
+        // (What was fed counts, not what was sent: the last word may still be held back.)
+        if (ev.type === "stream_event" && ev.event?.type === "content_block_start" && ev.event.content_block?.type === "text" && fed && !/\s$/.test(fed)) {
+          fed += " ";
           const out = links.feed(" ");
           if (out) { res.write(out); reply += out; }
         }
         if (delta?.type === "text_delta") {
           watch();
+          fed += delta.text;
           const out = links.feed(delta.text);
           if (out) {
             mark();
@@ -1361,7 +1432,7 @@ function settingsView() {
     freeQuestions: Number(process.env.FREE_QUESTIONS ?? 5), verifiedDaily: Number(process.env.VERIFIED_DAILY ?? 50), verifyOn: verify.on,
     hasPassword: Boolean(reportToken()), sonnetBudget: sonnetBudget(), monthlyBudget: monthlyBudget(),
     spentThisMonth: Math.round(usage.monthSpend * 100) / 100, sonnetSpentThisMonth: Math.round(usage.monthSmartSpend * 100) / 100,
-    voice: tts() ?? "browser only",
+    voice: tts() ?? "browser only", reviewAi: process.env.REVIEW_AI !== "off",
   };
 }
 
@@ -1378,6 +1449,7 @@ async function handleSettings(req, res) {
       WHATSAPP_TOKEN: b.whatsappToken === "clear" ? null : b.whatsappToken, WHATSAPP_PHONE_ID: b.whatsappPhoneId,
       WHATSAPP_TEMPLATE: b.whatsappTemplate, WHATSAPP_TEMPLATE_LANG: b.whatsappLang,
       FREE_QUESTIONS: b.freeQuestions, VERIFIED_DAILY: b.verifiedDaily,
+      REVIEW_AI: b.reviewAi === undefined ? undefined : b.reviewAi ? "on" : "off",
     });
     if (changed.length) console.log(`Settings changed: ${changed.join(", ")}`);
     json(200, { ...settingsView(), warning });
@@ -1468,6 +1540,15 @@ const server = http.createServer(async (req, res) => {
     let id = "";
     try { id = String((await readJson(req)).id ?? ""); } catch {}
     return res.writeHead(callbacks.markDone(id) ? 200 : 404, { "Content-Type": "application/json" }).end("{}");
+  }
+  if (req.method === "GET" && url.pathname === "/api/answers") {
+    if (!allowed(req, res)) return;
+    const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
+    return res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(review.list({ days, tests: url.searchParams.get("tests") === "1" })));
+  }
+  if (req.method === "POST" && url.pathname === "/api/answers/mark") {
+    if (!allowed(req, res)) return;
+    return readJson(req).then((b) => res.writeHead(review.mark(b?.id, b ?? {}) ? 204 : 400).end(), () => res.writeHead(400).end());
   }
   if (url.pathname === "/api/settings" && (req.method === "GET" || req.method === "POST")) return handleSettings(req, res);
   if (req.method === "POST" && url.pathname === "/api/settings/test") return handleSettingsTest(req, res, url);

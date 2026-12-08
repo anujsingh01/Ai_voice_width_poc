@@ -39,7 +39,7 @@
 <body>
   <main>
     <h1>Assistant settings</h1>
-    <p class="sub">Keys, mode and budget. Changes apply right away; no restart needed. <a href="/report.html">Pilot report →</a></p>
+    <p class="sub">Keys, mode and budget. Changes apply right away; no restart needed. <a href="/report.html">Pilot report →</a> · <a href="/review.html">Answer review →</a></p>
     <div id="msg"></div>
 
     <div class="card status">
@@ -111,6 +111,12 @@
     </div>
 
     <div class="card">
+      <h2>Answer review</h2>
+      <p class="hint">Every answer is kept for 30 days (without phone numbers or e-mails) and scored, so you can see which questions weren't answered well. <a href="/review.html">Open the answer review →</a></p>
+      <label class="mode" style="margin-bottom:0"><input type="checkbox" id="reviewAi"><b>AI check</b><small>A cheap model (Haiku) also reads each answer next to the product pages and says what was wrong. Well under $0.001 an answer, counted in the monthly budget. Off: only the automatic checks score it.</small></label>
+    </div>
+
+    <div class="card">
       <h2>Password</h2>
       <p class="hint" id="pwHint"></p>
       <div class="row"><input id="password" type="password" autocomplete="new-password" placeholder="New password (8+ characters)"></div>
@@ -152,6 +158,7 @@
       $("whatsappPhoneId").value = s.whatsappPhoneId; $("whatsappTemplate").value = s.whatsappTemplate; $("whatsappLang").value = s.whatsappLang;
       $("freeQuestions").value = s.freeQuestions; $("verifiedDaily").value = s.verifiedDaily;
       $("verifyPill").textContent = s.verifyOn ? "On" : "Off"; $("verifyPill").className = "pill " + (s.verifyOn ? "live" : "demo");
+      $("reviewAi").checked = s.reviewAi !== false;
       $("sonnetBudget").value = s.sonnetBudget; $("monthlyBudget").value = s.monthlyBudget;
       $("sonnetSpent").textContent = "used so far: $" + s.sonnetSpentThisMonth.toFixed(2);
       $("pwHint").textContent = s.hasPassword
@@ -208,6 +215,7 @@
         whatsappToken: $("whatsappToken").value.trim(), whatsappPhoneId: $("whatsappPhoneId").value.trim(),
         whatsappTemplate: $("whatsappTemplate").value.trim(), whatsappLang: $("whatsappLang").value.trim(),
         freeQuestions: $("freeQuestions").value, verifiedDaily: $("verifiedDaily").value,
+        reviewAi: $("reviewAi").checked,
       };
       if (Number(body.monthlyBudget) < Number(body.sonnetBudget)) return say("The hard limit should be at least the Sonnet budget.", false);
       var newPw = body.password;
