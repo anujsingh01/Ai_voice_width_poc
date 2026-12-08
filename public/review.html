@@ -82,13 +82,16 @@
   <script>
     var $ = function (id) { return document.getElementById(id); };
     try { $("token").value = sessionStorage.getItem("report-token") || ""; } catch (e) {}
-    var data = null, view = "review", kind = "";
+    var data = null, view = "review", kind = "", session = "", backTo = "review";
     var VIEWS = {
       review: { k: "Need review", test: function (e) { return e.score < 70; } },
       unanswered: { k: "Couldn't answer", test: function (e) { return has(e, ["unanswered", "dead_end", "error"]); } },
       unhappy: { k: "Customer unhappy", test: function (e) { return has(e, ["corrected", "asked_again", "frustrated", "wants_person"]); } },
       fix: { k: "Marked to fix", test: function (e) { return e.mark && e.mark.status === "fix"; } },
       all: { k: "All answers", test: function () { return true; } },
+      chats: { k: "Conversations", test: function () { return true; } },
+      phone: { k: "Phone problems", test: function () { return true; } },
+      session: { k: "One conversation", test: function (e) { return e.v === session; } },
     };
     function has(e, kinds) { return e.issues.some(function (x) { return kinds.indexOf(x.kind) >= 0; }); }
     function esc(t) { var d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
@@ -132,6 +135,8 @@
         ["unanswered", "Couldn't answer", s.unanswered + ""],
         ["unhappy", "Customer unhappy", s.customerUnhappy + "", "corrected it, asked again, or asked for a person"],
         ["fix", "Marked to fix", s.toFix + ""],
+        ["chats", "Conversations", s.conversations + "", "every chat, newest first: open one to read it start to end"],
+        ["phone", "Phone problems", (s.phoneProblems || 0) + "", "mic blocked, voice that didn't play, connection lost, script errors, with the phone and browser"],
       ];
       $("tiles").innerHTML = tiles.map(function (t, i) {
         return '<button class="tile' + (!kind && view === t[0] && i !== 1 ? " on" : "") + '" data-view="' + t[0] + '"' + (t[3] ? ' title="' + esc(t[3]) + '"' : "") + '><div class="k">' + esc(t[1]) + '</div><div class="v">' + esc(t[2]) + "</div></button>";
@@ -141,6 +146,9 @@
         return '<button class="chip' + (kind === k ? " on" : "") + '" data-kind="' + k + '">' + esc(data.kinds[k] || k) + "<b>" + data.problems[k] + "</b></button>";
       }).join("") : '<span class="sub">No problems found in this period.</span>';
       if (data.ai) $("chips").insertAdjacentHTML("beforeend", '<span class="chip" style="border:0;background:none;color:#6b625d">AI check read ' + s.aiChecked + " of " + s.answers + " answers" + (s.aiCost ? " ($" + s.aiCost.toFixed(4) + ")" : "") + "</span>");
+      if (view === "chats") return renderChats();
+      if (view === "phone") return renderPhone();
+      if (view === "session") return renderSession();
       var list = shown();
       $("count").textContent = "Showing " + list.length + " of " + items.length + " answers · " + (kind ? (data.kinds[kind] || kind) : VIEWS[view].k);
       $("copy").textContent = "Copy the " + s.toFix + " answer" + (s.toFix === 1 ? "" : "s") + " marked “Needs fixing”";
@@ -148,16 +156,85 @@
       $("list").innerHTML = list.length ? list.slice(0, 300).map(item).join("") : '<div class="empty">Nothing here for this period. ' + (view === "review" && !kind ? "Every answer scored 70 or more." : "") + "</div>";
     }
 
-    function item(e) {
+    var whenOf = function (t) { return new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); };
+    var timeOf = function (t) { return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", second: "2-digit" }); };
+    function chats() {
+      var by = {};
+      data.items.forEach(function (e) { (by[e.v] = by[e.v] || []).push(e); });
+      return Object.keys(by).map(function (v) {
+        var list = by[v].sort(function (a, b) { return a.t - b.t; });
+        var probs = data.phone.filter(function (p) { return p.v === v; });
+        return { v: v, list: list, probs: probs, start: list[0].t, end: list[list.length - 1].t, device: (list.filter(function (e) { return e.device; })[0] || {}).device || (probs[0] || {}).device || "",
+          low: Math.min.apply(null, list.map(function (e) { return e.score; })), voice: list.some(function (e) { return e.mode === "voice"; }) };
+      }).sort(function (a, b) { return b.end - a.end; });
+    }
+    function setHead(text) {
+      $("count").textContent = text;
+      $("copy").textContent = "Copy the " + data.summary.toFix + " answer" + (data.summary.toFix === 1 ? "" : "s") + " marked “Needs fixing”";
+      $("copy").disabled = !data.summary.toFix;
+    }
+    function renderChats() {
+      var q = $("q").value.trim().toLowerCase(), m = $("mode").value;
+      var list = chats().filter(function (c) {
+        if (m === "voice" && !c.voice) return false;
+        if (m === "text" && c.voice) return false;
+        return !q || (c.device + " " + c.list.map(function (e) { return e.q + " " + e.reply; }).join(" ")).toLowerCase().indexOf(q) >= 0;
+      });
+      setHead("Showing " + list.length + " conversations, newest first. Open one to read it start to end.");
+      $("list").innerHTML = list.length ? list.slice(0, 300).map(function (c) {
+        var cls = c.low < 50 ? "s-bad" : c.low < 70 ? "s-mid" : "s-ok";
+        return '<div class="item"><div><div class="score ' + cls + '" title="Lowest score in this chat">' + c.low + '</div></div><div><div class="meta">' + esc(whenOf(c.start)) + (c.end - c.start > 60e3 ? " – " + esc(timeOf(c.end)) : "") +
+          (c.device ? ' <span class="tag">' + esc(c.device) + "</span>" : "") + (c.voice ? '<span class="tag">voice</span>' : '<span class="tag">text</span>') + '<span class="tag">' + c.list.length + " answer" + (c.list.length === 1 ? "" : "s") + "</span>" +
+          (c.probs.length ? '<span class="tag" style="background:#fdecee;color:#a50d26">' + c.probs.length + " phone problem" + (c.probs.length === 1 ? "" : "s") + "</span>" : "") + ' <span class="tag" title="Chat id">#' + esc(c.v.slice(-6)) + "</span></div>" +
+          '<div class="turn cust"><span class="who">First question</span>' + esc(c.list[0].q) + '</div><div class="act"><button data-session="' + esc(c.v) + '">Open the whole chat</button></div></div></div>';
+      }).join("") : '<div class="empty">No conversations in this period.</div>';
+    }
+    function probRow(p, withLink) {
+      var has = withLink && data.items.some(function (e) { return e.v === p.v; });
+      return '<div class="item" style="border-color:#f3b6bf"><div><div class="score s-bad" style="font-size:22px" title="A problem in the browser">!</div></div><div><div class="meta">' + esc(whenOf(p.t)) + (p.device ? ' <span class="tag">' + esc(p.device) + "</span>" : "") + (p.voice ? '<span class="tag">voice on</span>' : "") + (p.stt ? '<span class="tag">' + esc(p.stt) + "</span>" : "") + ' <span class="tag" title="Chat id">#' + esc(String(p.v).slice(-6)) + "</span></div>" +
+        '<div style="font-weight:600">' + esc(data.problemKinds[p.what] || p.what) + "</div>" + (p.detail ? '<div class="next">' + esc(p.detail) + "</div>" : "") + (p.page ? '<div class="next">on ' + esc(p.page) + "</div>" : "") +
+        (has ? '<div class="act"><button data-session="' + esc(p.v) + '">Open the chat it happened in</button></div>' : "") + "</div></div>";
+    }
+    function renderPhone() {
+      var list = data.phone.filter(function (p) { var q = $("q").value.trim().toLowerCase(); return !q || (p.device + " " + p.what + " " + p.detail).toLowerCase().indexOf(q) >= 0; });
+      setHead("Showing " + list.length + " problems from customers' phones and browsers, newest first.");
+      $("list").innerHTML = list.length ? list.map(function (p) { return probRow(p, true); }).join("") : '<div class="empty">No phone or browser problems reported in this period.</div>';
+    }
+    function sessionRows() {
+      var rows = data.items.filter(function (e) { return e.v === session; }).map(function (e) { return { t: e.t, e: e }; })
+        .concat(data.phone.filter(function (p) { return p.v === session; }).map(function (p) { return { t: p.t, p: p }; }));
+      return rows.sort(function (a, b) { return a.t - b.t; });
+    }
+    function renderSession() {
+      var rows = sessionRows(), first = rows[0];
+      setHead(rows.length ? "One conversation, start to end" : "This conversation isn't in the period shown.");
+      var dev = (rows.filter(function (r) { return (r.e || r.p).device; })[0] || {});
+      $("list").innerHTML = '<div class="tools" style="margin-top:0"><button data-back>← Back</button><button class="primary" data-copychat>Copy this whole chat</button><span class="n">' +
+        (first ? esc(whenOf(first.t)) : "") + ((dev.e || dev.p) ? " · " + esc((dev.e || dev.p).device) : "") + " · chat #" + esc(session.slice(-6)) + "</span></div>" +
+        rows.map(function (r) { return r.e ? item(r.e, true) : probRow(r.p, false); }).join("");
+    }
+    function sessionText() {
+      var rows = sessionRows(), dev = (rows.filter(function (r) { return (r.e || r.p).device; })[0] || {});
+      var head = "Chat #" + session.slice(-6) + (rows[0] ? ", " + whenOf(rows[0].t) : "") + ((dev.e || dev.p) ? ", " + (dev.e || dev.p).device : "");
+      return head + "\n\n" + rows.map(function (r) {
+        if (r.p) return "[" + timeOf(r.t) + "] PHONE PROBLEM: " + (data.problemKinds[r.p.what] || r.p.what) + (r.p.detail ? " (" + r.p.detail + ")" : "");
+        var e = r.e;
+        return "[" + timeOf(e.t) + "] Customer (" + e.mode + (e.lang ? ", " + e.lang : "") + "): " + e.q + "\nAssistant: " + e.reply +
+          "\nScore " + e.score + (e.issues.length ? " · " + e.issues.map(function (x) { return (data.kinds[x.kind] || x.kind) + (x.detail ? " (" + x.detail + ")" : ""); }).join("; ") : "") +
+          (e.firstMs ? " · first words " + (e.firstMs / 1000).toFixed(1) + " s" : "") + (e.mark && e.mark.note ? "\nNote: " + e.mark.note : "");
+      }).join("\n\n");
+    }
+
+    function item(e, inSession) {
       var when = new Date(e.t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
       var cls = e.score < 50 ? "s-bad" : e.score < 70 ? "s-mid" : "s-ok";
       var st = e.mark && e.mark.status;
       var page = e.page ? ' · on <a href="' + esc(e.page) + '" target="_blank" rel="noopener">' + esc(e.page.replace(/^https:\/\/shop\.ttkprestige\.com\//, "").slice(0, 60)) + "</a>" : "";
-      var tags = (e.mode === "voice" ? '<span class="tag">voice</span>' : '<span class="tag">text</span>') + (e.lang ? '<span class="tag">' + esc(e.lang) + "</span>" : "") + (e.test ? '<span class="tag">test</span>' : "") + (e.source === "fast" ? '<span class="tag" title="Written from the store data without the AI">instant reply</span>' : e.source === "ready" ? '<span class="tag" title="A stored answer sent again">stored answer</span>' : "");
+      var tags = (e.mode === "voice" ? '<span class="tag">voice</span>' : '<span class="tag">text</span>') + (e.lang ? '<span class="tag">' + esc(e.lang) + "</span>" : "") + (e.device ? '<span class="tag">' + esc(e.device) + "</span>" : "") + (e.test ? '<span class="tag">test</span>' : "") + (e.source === "fast" ? '<span class="tag" title="Written from the store data without the AI">instant reply</span>' : e.source === "ready" ? '<span class="tag" title="A stored answer sent again">stored answer</span>' : "");
       var issues = e.issues.length ? '<ul class="issues">' + e.issues.map(function (x) {
         return '<li><span class="lv lv-' + x.level + '"></span>' + esc(data.kinds[x.kind] || x.kind) + (x.detail ? ' <span class="d">· ' + esc(x.detail) + "</span>" : "") + "</li>";
       }).join("") + "</ul>" : '<ul class="issues"><li><span class="lv" style="background:#2e7d32"></span>No problems found' + (e.ai ? " (AI check: 5 of 5)" : "") + "</li></ul>";
-      var before = e.prev.length ? "<details><summary>Earlier in this chat (" + e.prev.length + ")</summary>" + e.prev.map(function (p) {
+      var before = e.prev.length && !inSession ? "<details><summary>Earlier in this chat (" + e.prev.length + ")</summary>" + e.prev.map(function (p) {
         return '<div class="turn ' + (p.role === "user" ? "cust" : "bot") + '"><span class="who">' + (p.role === "user" ? "Customer" : "Assistant") + "</span>" + rich(p.text) + "</div>";
       }).join("") + "</details>" : "";
       return '<div class="item ' + (st || "") + '" data-id="' + e.id + '"><div><div class="score ' + cls + '" title="Score out of 100">' + e.score + "</div></div><div>" +
@@ -166,7 +243,7 @@
         '<div class="turn bot"><span class="who">Assistant</span>' + (rich(e.reply) || "<i>(nothing)</i>") + (e.cards.length ? '<div class="next">Cards shown: ' + e.cards.map(function (u) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u.replace(/^https:\/\/shop\.ttkprestige\.com\//, "").slice(0, 50)) + "</a>"; }).join(", ") + "</div>" : "") + "</div>" +
         (e.next ? '<div class="next">Customer then said: “' + esc(e.next) + "”</div>" : "") +
         '<div class="act"><button data-mark="fix" class="' + (st === "fix" ? "on" : "") + '">Needs fixing</button><button data-mark="fine" class="' + (st === "fine" ? "on" : "") + '">Fine</button>' + (st === "fix" || st === "fixed" ? '<button data-mark="fixed" class="' + (st === "fixed" ? "on" : "") + '">Fixed</button>' : "") +
-        '<input data-note placeholder="Note for the developer (what should it have said?)" value="' + esc(e.mark && e.mark.note || "") + '"></div></div></div>';
+        (inSession ? "" : '<button data-session="' + esc(e.v) + '">Whole chat</button>') + '<input data-note placeholder="Note for the developer (what should it have said?)" value="' + esc(e.mark && e.mark.note || "") + '"></div></div></div>';
     }
 
     function find(id) { for (var i = 0; i < data.items.length; i++) if (data.items[i].id === id) return data.items[i]; }
@@ -180,13 +257,21 @@
 
     $("tiles").onclick = function (ev) {
       var b = ev.target.closest("[data-view]"); if (!b) return;
-      view = b.getAttribute("data-view"); kind = ""; render();
+      view = b.getAttribute("data-view"); kind = ""; session = ""; render();
     };
     $("chips").onclick = function (ev) {
       var b = ev.target.closest("[data-kind]"); if (!b) return;
       var k = b.getAttribute("data-kind"); kind = kind === k ? "" : k; render();
     };
     $("list").onclick = function (ev) {
+      var o = ev.target.closest("[data-session]");
+      if (o) { if (view !== "session") backTo = view; session = o.getAttribute("data-session"); view = "session"; kind = ""; render(); window.scrollTo(0, $("tiles").offsetTop); return; }
+      if (ev.target.closest("[data-back]")) { view = backTo; session = ""; render(); return; }
+      var c = ev.target.closest("[data-copychat]");
+      if (c) {
+        navigator.clipboard.writeText(sessionText()).then(function () { c.textContent = "Copied — paste it into your message"; setTimeout(function () { c.textContent = "Copy this whole chat"; }, 2500); }, function () { say("The browser didn't allow copying."); });
+        return;
+      }
       var b = ev.target.closest("[data-mark]"); if (!b) return;
       var box = b.closest(".item"), id = box.getAttribute("data-id"), e = find(id);
       var now = e.mark && e.mark.status, want = b.getAttribute("data-mark");

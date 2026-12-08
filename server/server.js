@@ -28,7 +28,8 @@ import { startWhisper, transcribe } from "./stt.js";
 import { fastPlan, kindIn, needsIn } from "./fastlane.js";
 import { fastReply } from "./fastreply.js";
 import * as callbacks from "./callbacks.js";
-import { Review, GRADER, gradeInput, parseGrade } from "./review.js";
+import { Review, GRADER, gradeInput, parseGrade, deviceOf } from "./review.js";
+import { Guard, looksLikeBot } from "./guard.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -50,6 +51,19 @@ const ROUTING = process.env.ROUTING === "on";
 // console limit to MONTHLY_BUDGET_USD as the hard cap.
 const sonnetBudget = () => Number(process.env.SONNET_BUDGET_USD ?? 500);
 const monthlyBudget = () => Number(process.env.MONTHLY_BUDGET_USD ?? 600);
+// Bot and script limits (guard.js). A real shopper never comes near them.
+// At most this much spend in any hour (default 1/40 of the month's hard limit,
+// $15 of $600): a flood of questions from many addresses pauses the chat for
+// the rest of the hour instead of using up the month.
+const hourlyLimit = () => Number(process.env.HOURLY_LIMIT_USD) || Math.max(5, monthlyBudget() / 40);
+const LIMITS = {
+  questionsPerAddressDay: () => Number(process.env.QUESTIONS_PER_ADDRESS_DAY ?? 300), // one home or office, all its shoppers
+  questionsPerVisitorDay: () => Number(process.env.QUESTIONS_PER_VISITOR_DAY ?? 150),
+  voiceCharsPerAddressHour: () => Number(process.env.VOICE_CHARS_PER_ADDRESS_HOUR ?? 15000), // about 50 spoken answers
+  voiceCharsPerDay: () => Number(process.env.VOICE_CHARS_PER_DAY ?? 300000), // ElevenLabs characters, everyone together
+  listeningPerAddressHour: () => Number(process.env.LISTENING_PER_ADDRESS_HOUR ?? 40), // Scribe sessions
+  listeningPerDay: () => Number(process.env.LISTENING_PER_DAY ?? 3000),
+};
 // Password for /report.html and /admin.html. Without it they only open on this computer.
 const reportToken = () => process.env.REPORT_TOKEN;
 // Where /admin.html saves settings: .env, or SETTINGS_FILE when that is set.
@@ -85,6 +99,7 @@ const verify = new Verify(path.join(here, "..", "data", "verify"));
 const answers = new AnswerCache(path.join(here, "..", "data", "cache", "answers.json"));
 const index = new ProductIndex(path.join(here, "..", "data", "catalog.json"));
 callbacks.load(path.join(here, "..", "data"));
+const guard = new Guard([path.join(here, "..", "public", "widget.js"), path.join(here, "..", "public", "admin.html")]);
 // Every answer, scored, for /review.html (review.js). Its AI check is defined below.
 const review = new Review(path.join(here, "..", "data", "answers"), index, (input) => gradeAnswer(input));
 // "demo" answers through the Claude app on this computer (free, for showing it);
@@ -182,7 +197,9 @@ setInterval(() => {
 
 // Behind nginx every request comes from 127.0.0.1, so a forwarded one is never local.
 const isLocal = (req) => !req.headers["x-forwarded-for"] && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
-const clientIp = (req) => req.headers["x-forwarded-for"]?.split(",")[0] ?? req.socket.remoteAddress;
+// The address our own proxy saw: the last one in the list. Earlier ones can
+// be written by the caller, and would let a script dodge every limit.
+const clientIp = (req) => req.headers["x-forwarded-for"]?.split(",").at(-1).trim() || req.socket.remoteAddress;
 
 function cors(req, res) {
   const origin = req.headers.origin;
@@ -219,6 +236,7 @@ function sanitizeHistory(raw) {
   return msgs;
 }
 
+let hourWarned = 0;
 async function handleChat(req, res) {
   let body;
   try {
@@ -234,6 +252,19 @@ async function handleChat(req, res) {
   if (!tester && rateLimited(clientIp(req), body.turnCheck ? "turn" : "chat", body.turnCheck ? 60 : 20)) {
     res.writeHead(429, { "Content-Type": "text/plain" });
     return res.end("You're sending messages a little fast. Please wait a moment and try again.");
+  }
+  // Scripts and bots (guard.js), and more questions in a day than any shopper asks.
+  if (!tester && !isLocal(req)) {
+    if (looksLikeBot(req.headers["user-agent"])) {
+      res.writeHead(403, { "Content-Type": "text/plain" });
+      return res.end("This chat is for shoppers using a web browser.");
+    }
+    if (!guard.take("q-ip", clientIp(req), 1, LIMITS.questionsPerAddressDay(), 24 * 3600e3) || !guard.take("q-v", String(body.visitor ?? ""), 1, LIMITS.questionsPerVisitorDay(), 24 * 3600e3)) {
+      const text = "That's all the questions I can answer today. For more help, please call +91 95356 21112 (Mon-Sat, 9:30 am-6 pm) or email customercare@ttkprestige.com.";
+      guard.reply().raw = text; // the widget reads it out in voice mode
+      res.writeHead(429, { "Content-Type": "text/plain; charset=utf-8" });
+      return res.end(text);
+    }
   }
   const messages = sanitizeHistory(body.messages);
   const last = messages.at(-1);
@@ -261,12 +292,13 @@ async function handleChat(req, res) {
   // Keep what was sent back, for the answer review (review.js).
   const info = (res.reviewInfo = { source: "model" });
   {
-    const sent = [], t0 = Date.now();
+    const sent = [], t0 = Date.now(), said = guard.reply();
     let firstAt = 0;
     const keep = (c) => {
       if (c == null || typeof c === "function") return;
       const b = Buffer.isBuffer(c) ? c : Buffer.from(String(c));
       sent.push(b);
+      said.raw += b.toString(); // what the voice may read out (guard.js)
       if (!firstAt && /\p{L}/u.test(b.toString())) firstAt = Date.now();
     };
     const write = res.write.bind(res), end = res.end.bind(res);
@@ -276,7 +308,7 @@ async function handleChat(req, res) {
       try {
         review.record({
           visitor: body.visitor, test: tester || isLocal(req) && /test/i.test(String(body.visitor)), mode: body.mode === "voice" ? "voice" : "text",
-          lang: chosen || spoken || wrote || "", page: page?.url, messages, asked, raw: Buffer.concat(sent).toString(),
+          lang: chosen || spoken || wrote || "", page: page?.url, device: deviceOf(req.headers["user-agent"]), messages, asked, raw: Buffer.concat(sent).toString(),
           firstMs: firstAt ? firstAt - t0 : null, totalMs: Date.now() - t0, info,
         });
       } catch (err) {
@@ -285,6 +317,14 @@ async function handleChat(req, res) {
     });
   }
 
+  if (!tester && usage.lastHourSpend() >= hourlyLimit()) {
+    if (Date.now() - hourWarned > 3600e3) {
+      hourWarned = Date.now();
+      console.warn(`Hourly limit of $${hourlyLimit()} reached ($${usage.lastHourSpend().toFixed(2)} in the last hour): chat paused until it drops.`);
+    }
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("Sorry, I'm very busy right now. Please try again in a little while, or call +91 95356 21112 (Mon-Sat, 9:30 am-6 pm) or email customercare@ttkprestige.com.");
+  }
   const spend = usage.monthSpend;
   if (spend >= monthlyBudget()) {
     console.warn(`Monthly budget of $${monthlyBudget()} reached ($${spend.toFixed(2)}); assistant paused.`);
@@ -1187,8 +1227,33 @@ async function handleTts(req, res) {
     return res.writeHead(400).end();
   }
   if (!text) return res.writeHead(400).end();
+  if (!voiceAllowed(req, res, text)) return;
   return tts() === "google" ? googleTts(text, res) : elevenLabsTts(text, req, res);
 }
+
+// Only what the assistant said, within the voice budgets (guard.js). A refusal
+// isn't silence for the shopper: the widget reads the sentence in the browser's own voice.
+function voiceAllowed(req, res, text) {
+  if (isLocal(req)) return true;
+  const no = (code, why) => (res.writeHead(code, { "Content-Type": "application/json" }).end(JSON.stringify({ error: why })), false);
+  if (looksLikeBot(req.headers["user-agent"])) return no(403, "browsers only");
+  if (!guard.said(text)) {
+    console.warn(`Voice refused, not something the assistant said: ${JSON.stringify(text.slice(0, 80))} from ${clientIp(req)}`);
+    return no(403, "not an assistant reply");
+  }
+  // Audio already made costs nothing; only new sentences use the budgets.
+  if (tts() === "elevenlabs" && cachedAudio(`eleven|${elevenVoice()}|${elevenModelFor(text)}|${text}`)) return true;
+  if (!guard.take("voice-ip", clientIp(req), text.length, LIMITS.voiceCharsPerAddressHour(), 3600e3)) return no(429, "voice limit for this address");
+  if (!guard.takeToday("voice", text.length, LIMITS.voiceCharsPerDay())) {
+    if (!voiceDayWarned.has(new Date().toDateString())) {
+      voiceDayWarned.add(new Date().toDateString());
+      console.warn(`Daily voice limit of ${LIMITS.voiceCharsPerDay()} characters reached: browser voices until midnight.`);
+    }
+    return no(429, "daily voice limit");
+  }
+  return true;
+}
+const voiceDayWarned = new Set();
 
 // Greetings and stock phrases repeat a lot; keep their audio so each is paid for once.
 const ttsCache = new Map();
@@ -1300,6 +1365,11 @@ async function handleListenToken(req, res) {
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGINS.includes("*") && !ALLOWED_ORIGINS.includes(origin)) return res.writeHead(403).end();
   if (rateLimited(clientIp(req), "listen", 20)) return res.writeHead(429).end();
+  // Each token is a paid listening session: browsers only, within the budgets (guard.js).
+  if (!isLocal(req)) {
+    if (looksLikeBot(req.headers["user-agent"])) return res.writeHead(403).end();
+    if (!guard.take("listen-ip", clientIp(req), 1, LIMITS.listeningPerAddressHour(), 3600e3) || !guard.takeToday("listen", 1, LIMITS.listeningPerDay())) return res.writeHead(429).end();
+  }
   const r = await fetch(`${ELEVENLABS_BASE_URL}/v1/single-use-token/realtime_scribe?max_session_duration_seconds=600`, {
     method: "POST",
     headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY },
@@ -1333,6 +1403,7 @@ async function handleTtsStart(req, res) {
     return res.writeHead(400).end();
   }
   if (!text) return res.writeHead(400).end();
+  if (!voiceAllowed(req, res, text)) return;
   const id = crypto.randomBytes(12).toString("base64url");
   const job = { status: 0, type: "audio/mpeg", chunks: [], done: false, wake: new Set() };
   const notify = () => job.wake.forEach((f) => f());
@@ -1375,6 +1446,8 @@ async function handleEvent(req, res) {
     const body = await readJson(req);
     // A voice turn's timing (and, when it went wrong, its words): usage.turn().
     if (body?.type === "turn") return res.writeHead(usage.turn(body) ? 204 : 400).end();
+    // Something that went wrong in the shopper's browser: kept for the answer review.
+    if (body?.type === "problem") return res.writeHead(review.problem(body, deviceOf(req.headers["user-agent"])) ? 204 : 400).end();
     res.writeHead(usage.event(body?.type, body?.visitor) ? 204 : 400).end();
   } catch {
     res.writeHead(400).end();

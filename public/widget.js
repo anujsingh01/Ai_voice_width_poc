@@ -351,6 +351,28 @@
     }).catch(function () {});
   }
 
+  // ---------- problems on the shopper's phone, for /review.html ----------
+  // What went wrong in the browser (the mic blocked, a voice that wouldn't
+  // play, the connection dropping, a script error), so a problem a tester or
+  // customer hits can be found and fixed. No words; at most 30 a page, and the
+  // same problem once a minute.
+  var problemsSent = 0, lastProblem = {};
+  function problem(what, detail) {
+    try {
+      detail = String(detail == null ? "" : detail).slice(0, 300);
+      var key = what + "|" + detail, now = Date.now();
+      if (!visitor || problemsSent >= 30 || now - (lastProblem[key] || 0) < 60000) return;
+      lastProblem[key] = now; problemsSent++;
+      fetch(cfg.server + "/api/event", {
+        method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ type: "problem", visitor: visitor, what: what, detail: detail, voice: voiceMode, stt: sttNow(), page: location.pathname.slice(0, 200) }),
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  window.addEventListener("error", function (e) {
+    if (e && /widget\.js/.test(e.filename || "")) problem("script_error", (e.message || "") + " (line " + e.lineno + ")");
+  });
+
   // ---------- each voice turn, for the pilot report ----------
   // How long the customer waited from their last word to the first sound,
   // which listener heard them, whether they cut in, and flags for turns that
@@ -1177,6 +1199,7 @@
     u.onboundary = function (e) { if (!e.name || e.name === "word") lidWord(); };
     u.onerror = function (e) {
       var why = (e && e.error) || "";
+      if (!/interrupted|canceled/.test(why)) problem("browser_voice_failed", why + (used ? " · " + used.name : ""));
       if (used && !used.localService && !/interrupted|canceled/.test(why) && !brokenVoices[used.name]) {
         brokenVoices[used.name] = 1;
         return end(true);
@@ -1249,13 +1272,17 @@
       if (gen !== generation) return;
       var streamed = !/^blob:/.test(url), began = false;
       player.onended = function () { if (!streamed) URL.revokeObjectURL(url); finish(); };
-      player.onerror = function () { if (!streamed) URL.revokeObjectURL(url); fallBack(); };
+      player.onerror = function () { problem("voice_audio_failed", "code " + (player.error && player.error.code)); if (!streamed) URL.revokeObjectURL(url); fallBack(); };
       player.onplaying = function () { began = true; soundStarted(); };
       // A stream that never starts playing: the browser voice reads it instead.
-      if (streamed) setTimeout(function () { if (!began && !finished && gen === generation) { player.pause(); fallBack(); } }, 8000);
+      if (streamed) setTimeout(function () { if (!began && !finished && gen === generation) { problem("voice_audio_stalled", "didn't start in 8 s"); player.pause(); fallBack(); } }, 8000);
       player.src = url;
       return player.play();
-    }).catch(fallBack);
+    }).catch(function (e) {
+      // NotAllowedError: the phone blocked the sound (no tap first); anything else: the voice didn't arrive.
+      problem(e && e.name === "NotAllowedError" ? "voice_blocked" : "voice_failed", e ? (e.name || "") + ": " + (e.message || e) : "");
+      fallBack();
+    });
   }
 
   function speak(text, onDone) {
@@ -1489,6 +1516,7 @@
         b.ender.heard(b.text, e.results[e.results.length - 1].isFinal);
       };
       rec.onerror = function (e) {
+        if (!/no-speech|aborted/.test(e.error)) problem("recognizer_error", e.error + " (while speaking)");
         if (e.error === "not-allowed" || e.error === "service-not-allowed") { stopBarge(); setVoiceMode(false); }
       };
       rec.onend = function () {
@@ -1599,7 +1627,8 @@
       node.connect(ctx.destination); // silent, but the node only runs when connected
       r.stream = stream; r.node = node; r.src = src;
       if (r.away) { r.away = false; micAway(); }
-    }).catch(function () {
+    }).catch(function (e) {
+      problem("mic_blocked", e ? (e.name || "") + ": " + (e.message || "") : "");
       if (recorder !== r) return;
       recorder = null;
       try { ctx.close(); } catch (e) {}
@@ -2019,7 +2048,7 @@
     var rate = recorder ? recorder.rate : 16000;
     c.rate = SCRIBE_RATES.indexOf(rate) >= 0 ? rate : 16000;
     c.opening = fetch(cfg.server + "/api/listen/token", { method: "POST" }).then(function (r) {
-      if (!r.ok) throw new Error("token " + r.status);
+      if (!r.ok) { problem("scribe_failed", "token " + r.status); throw new Error("token " + r.status); }
       return r.json();
     }).then(function (j) {
       return new Promise(function (ok, bad) {
@@ -2035,6 +2064,7 @@
           if (type === "insufficient_audio_activity" || type === "commit_throttled" || type === "warning") return;
           if (/error|exceeded|terms|limited|overflow|exhausted/.test(type)) {
             if (window.console) console.warn("Scribe:", type, m.error || "");
+            problem("scribe_failed", type + (m.error ? ": " + m.error : ""));
             // The account can't listen (key, credit, terms, limits): Chrome's recognizer from now on.
             if (/auth|quota|terms|rate_limited|exhausted/.test(type)) cloudBroken = true;
             if (c.onFail) c.onFail(type);
@@ -2043,7 +2073,7 @@
           }
           if (c.onMessage) c.onMessage(m);
         };
-        ws.onerror = function () { clearTimeout(t); if (!started) bad(new Error("socket")); };
+        ws.onerror = function () { clearTimeout(t); if (!started) { problem("scribe_failed", "couldn't connect"); bad(new Error("socket")); } };
         ws.onclose = function () { clearTimeout(t); if (cloud === c) cloud = null; clearInterval(c.keep); if (started && c.onFail) c.onFail("closed"); };
       });
     });
@@ -2404,6 +2434,7 @@
       };
       rec.onerror = function (e) {
         turn.lastError = e.error;
+        if (!/no-speech|aborted/.test(e.error)) problem("recognizer_error", e.error);
         if (e.error === "not-allowed" || e.error === "service-not-allowed") {
           turn.cancel();
           setVoiceMode(false);
@@ -2756,7 +2787,7 @@
           body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined, focus: focusUrl(), forMe: forMe || undefined }),
           signal: aborter ? aborter.signal : undefined,
         });
-        if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; }
+        if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; problem("chat_failed", "status " + res.status + ": " + full.slice(0, 120)); }
         else { reader = res.body.getReader(); dec = new TextDecoder(); }
       }
       if (reader) {
@@ -2771,7 +2802,7 @@
     } catch (e) {
       // Cancelled because the customer carried on talking: stop quietly, it's not an error.
       if (e && e.name === "AbortError" && !timedOut) stopped = true;
-      else if (!stopped) { full = timedOut ? "Sorry, I couldn't connect. That took too long, please ask me again." : "Sorry, I couldn't connect. Please check your internet and try again."; failed = true; }
+      else if (!stopped) { problem("chat_failed", timedOut ? "timed out" : (e && (e.name || "") + ": " + (e.message || ""))); full = timedOut ? "Sorry, I couldn't connect. That took too long, please ask me again." : "Sorry, I couldn't connect. Please check your internet and try again."; failed = true; }
     }
 
     clearTimeout(slowT);

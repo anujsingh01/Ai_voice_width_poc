@@ -60,6 +60,7 @@ export class Usage {
   // One reply: which model, how many tokens, what it cost, how long it took.
   message({ visitor, tier, model, mode, usage, firstMs, totalMs, stage, style }) {
     const cost = costOf(model, usage);
+    this.spent(cost);
     const month = day().slice(0, 7);
     if (month !== this.monthKey) Object.assign(this, { monthKey: month, monthSpend: 0, monthSmartSpend: 0 });
     this.monthSpend += cost;
@@ -125,10 +126,21 @@ export class Usage {
 
   // The answer review's AI check (review.js): what it cost, counted in the month's spend.
   review(cost) {
+    this.spent(cost);
     const month = day().slice(0, 7);
     if (month !== this.monthKey) Object.assign(this, { monthKey: month, monthSpend: 0, monthSmartSpend: 0 });
     this.monthSpend += cost;
     this.write({ t: Date.now(), type: "review", cost: Math.round(cost * 1e6) / 1e6 });
+  }
+
+  // Spend in the last hour, for the hourly limit (server.js hourlyLimit).
+  spent(cost) {
+    (this.recent ??= []).push([Date.now(), cost]);
+  }
+  lastHourSpend() {
+    const now = Date.now();
+    this.recent = (this.recent ?? []).filter(([t]) => now - t < 3600e3);
+    return this.recent.reduce((s, [, c]) => s + c, 0);
   }
 
   // A ready answer sent from the answer cache (cache.js): no model, no cost.

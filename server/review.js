@@ -42,6 +42,40 @@ const CORRECTION = /^\s*(?:no+|nope|nahi|nahin|नहीं|na)\b[\s,.!]|not wha
 const FRUSTRATED = /useless|not helpful|no help|stupid|bakwas|bekaar|bekar|faltu|बकवास|बेकार|waste of (?:my )?time|ridiculous|annoying|irritat/i;
 const WANTS_PERSON = /\b(?:talk|speak|connect) (?:to|with) (?:a |an |some )?(?:human|person|agent|someone|executive|representative)|real person|customer care number|insaan|kisi se baat/i;
 
+// "iPhone · iOS 17.4 · Safari", "Android 14 · Samsung Internet": enough to
+// reproduce a phone-only problem, nothing that identifies the person.
+export function deviceOf(ua) {
+  ua = String(ua ?? "");
+  const ios = ua.match(/(iPhone|iPad|iPod).*? OS (\d+)[_.](\d+)/);
+  const android = ua.match(/Android (\d+(?:\.\d+)?)/);
+  const app = /FBAN|FBAV|FB_IAB/.test(ua) ? "Facebook app" : /Instagram/.test(ua) ? "Instagram app" : /WhatsApp/.test(ua) ? "WhatsApp" : /Line\//.test(ua) ? "LINE" : "";
+  const browser = app || (/EdgA?\/|EdgiOS/.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /OPR\/|OPiOS/.test(ua) ? "Opera" : /Firefox\/|FxiOS/.test(ua) ? "Firefox"
+    : /CriOS/.test(ua) ? "Chrome" : android && /; wv\)/.test(ua) ? "in-app browser" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "other browser");
+  const ver = (ua.match(/(?:Chrome|CriOS|Version|Firefox|FxiOS|SamsungBrowser|EdgA?|EdgiOS)\/(\d+)/) ?? [])[1];
+  const b = ver && !app && browser !== "in-app browser" ? `${browser} ${ver}` : browser;
+  if (ios) return `${ios[1]} · iOS ${ios[2]}.${ios[3]} · ${b}`;
+  // iPads ask for the desktop site and say "Macintosh"; they have touch.
+  if (android) return `Android ${android[1]} · ${/Mobile/.test(ua) ? "phone" : "tablet"} · ${b}`;
+  if (/Macintosh/.test(ua)) return `Mac · ${b}`;
+  if (/Windows/.test(ua)) return `Windows · ${b}`;
+  if (/Linux/.test(ua)) return `Linux · ${b}`;
+  return b;
+}
+
+// Problems the widget reported from the shopper's browser (widget.js problem()).
+export const PROBLEMS = {
+  mic_blocked: "Microphone blocked or missing",
+  recognizer_error: "Speech recognition error",
+  scribe_failed: "Speech service (Scribe) failed",
+  voice_blocked: "Phone blocked the spoken answer",
+  voice_failed: "Spoken answer didn't arrive",
+  voice_audio_failed: "Spoken answer couldn't play",
+  voice_audio_stalled: "Spoken answer never started",
+  browser_voice_failed: "Browser's own voice failed",
+  chat_failed: "Answer didn't arrive (connection)",
+  script_error: "Chat script error",
+};
+
 const WEIGHT = { critical: 80, serious: 40, major: 25, minor: 10 };
 // Plain names for the problem list and its filters.
 export const KINDS = {
@@ -97,7 +131,7 @@ export class Review {
   }
 
   // One finished answer. `raw` is everything the chat sent back, control characters included.
-  record({ visitor, test, mode, lang, page, messages, asked, raw, firstMs, totalMs, info }) {
+  record({ visitor, test, mode, lang, page, device, messages, asked, raw, firstMs, totalMs, info }) {
     if (!this.on || visitor === "warmupnightly") return;
     // Not an answer: "still talking" (\u0015), not meant for the assistant
     // (\u0018), the WhatsApp check (\u0007).
@@ -110,7 +144,7 @@ export class Review {
     const prev = messages.slice(0, -1).slice(-4).map((m) => ({ role: m.role, text: scrub(typeof m.content === "string" ? m.content.replace(/^\(The customer has this product page open:[^\n]*\n/, "") : "", 400) }));
     const e = {
       id: crypto.randomUUID(), t: Date.now(), v: String(visitor ?? "").slice(0, 40), test: !!test || undefined,
-      mode, lang: lang || undefined, page: page || undefined, q: scrub(asked, 600), prev, reply: scrub(reply, 2500), cards,
+      mode, lang: lang || undefined, page: page || undefined, device: device || undefined, q: scrub(asked, 600), prev, reply: scrub(reply, 2500), cards,
       firstMs, totalMs, source: info.source, stage: info.stage, callback: info.callback || undefined,
     };
     e.issues = this.check(e, reply, messages);
@@ -122,6 +156,15 @@ export class Review {
       if (this.queue.length > 200) this.queue.shift();
       this.next();
     }
+  }
+
+  // A problem in the shopper's browser (widget.js problem()), kept with the answers.
+  problem(b, device) {
+    if (!this.on || !b || !PROBLEMS[b.what] || !/^[a-z0-9]{8,40}$/.test(String(b.visitor))) return false;
+    const e = { t: Date.now(), v: b.visitor, what: b.what, detail: scrub(b.detail, 300), voice: !!b.voice, stt: String(b.stt ?? "").replace(/[^a-z]/g, "").slice(0, 12), page: String(b.page ?? "").slice(0, 200), device };
+    fs.appendFile(path.join(this.dir, `problems-${day(e.t)}.jsonl`), JSON.stringify(e) + "\n", (err) => err && console.error("Problem log write failed:", err.message));
+    this.prune();
+    return true;
   }
 
   // Checks on the answer alone, against the catalogue.
@@ -226,13 +269,14 @@ export class Review {
     for (const id of Object.keys(this.marks)) if (!ids.has(id)) delete this.marks[id];
   }
 
-  read(days) {
+  read(days, withProblems = null) {
     const out = [];
     for (let i = Math.min(days, KEEP_DAYS) - 1; i >= 0; i--) {
       const d = day(Date.now() - i * 86400e3);
       const ai = new Map();
       for (const line of this.lines(`ai-${d}.jsonl`)) ai.set(line.id, line);
       for (const e of this.lines(`${d}.jsonl`)) out.push({ ...e, ai: ai.get(e.id) });
+      if (withProblems) for (const p of this.lines(`problems-${d}.jsonl`)) withProblems.push(p);
     }
     return out;
   }
@@ -245,7 +289,10 @@ export class Review {
 
   // Everything the review page shows, scored.
   list({ days = 7, tests = false } = {}) {
-    let all = this.read(days).filter((e) => tests || !e.test);
+    let phone = [];
+    let all = this.read(days, phone);
+    const testers = new Set(all.filter((e) => e.test).map((e) => e.v));
+    if (!tests) { all = all.filter((e) => !e.test); phone = phone.filter((p) => !testers.has(p.v)); }
     const byVisitor = new Map();
     for (const e of all) (byVisitor.get(e.v) ?? byVisitor.set(e.v, []).get(e.v)).push(e);
     // An answer prepared at a pause and then replaced by the longer question
@@ -283,7 +330,9 @@ export class Review {
     for (const e of items) for (const k of new Set(e.issues.map((x) => x.kind))) problems[k] = (problems[k] ?? 0) + 1;
     const n = items.length;
     return {
-      on: this.on, ai: Boolean(this.grade) && process.env.REVIEW_AI !== "off", kinds: KINDS,
+      on: this.on, ai: Boolean(this.grade) && process.env.REVIEW_AI !== "off", kinds: KINDS, problemKinds: PROBLEMS,
+      // Phone problems, newest first, with the device and the chat they happened in.
+      phone: phone.reverse().slice(0, 500),
       summary: {
         answers: n,
         conversations: new Set(items.map((e) => e.v)).size,
@@ -292,6 +341,7 @@ export class Review {
         unanswered: items.filter((e) => e.issues.some((x) => ["unanswered", "dead_end", "error"].includes(x.kind))).length,
         customerUnhappy: items.filter((e) => e.issues.some((x) => ["corrected", "asked_again", "frustrated", "wants_person"].includes(x.kind))).length,
         toFix: items.filter((e) => e.mark?.status === "fix").length,
+        phoneProblems: phone.length,
         aiChecked: items.filter((e) => e.ai).length,
         aiCost: Math.round(items.reduce((s, e) => s + (e.ai?.cost ?? 0), 0) * 1e4) / 1e4,
       },

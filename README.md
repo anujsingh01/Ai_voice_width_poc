@@ -199,6 +199,10 @@ The score (`server/review.js`) starts at 100 and drops for:
 
 Mark an answer **Needs fixing**, **Fine** or **Fixed**, and add a note ("it should have said…"; a note on its own marks it to fix). **Copy the answers marked "Needs fixing"** puts them on the clipboard as plain text, ready to paste to the developer.
 
+**Conversations** lists every chat, newest first, with the phone or computer it came from ("iPhone · iOS 18.1 · Safari 18", "Android 14 · phone · Samsung Internet 25"); open one to read it start to end, with any phone problems in their place, and **Copy this whole chat** to send it to the developer. To find a tester's chat, look for their phone and the time they tested.
+
+**Phone problems** lists what went wrong in the shopper's browser, reported by the widget: the microphone blocked or missing, a speech-recognition error, the speech service (Scribe) failing, the phone blocking the spoken answer, a spoken answer that didn't arrive, couldn't play or never started, the browser's own voice failing, an answer that didn't arrive (connection or timeout), and script errors in the widget. No words are sent; at most 30 a page, and the same problem once a minute.
+
 Answers are kept in `data/answers/` (the data volume, not in git or the image) for 30 days, with customers' phone numbers and e-mails taken out (the store's own customer-care contacts stay). `ANSWER_LOG=off` (or `FAILURE_TEXT=off`) keeps no words at all.
 
 ## Pilot report and spending guard
@@ -213,6 +217,18 @@ The server logs every reply's model, tokens and cost to `data/usage/`. `/report.
 **Spending guard:**
 - When Sonnet has used `SONNET_BUDGET_USD` (default $500) in a month, Haiku answers everything until the 1st, so the chat keeps working.
 - `MONTHLY_BUDGET_USD` (default $600) is the hard limit. When it's reached, the assistant pauses and gives the customer-care number. Set the same amount as the spend limit in the Anthropic console.
+- `HOURLY_LIMIT_USD` (default 1/40 of the monthly limit, $15 of $600): if more than that is spent in any hour, the chat says it's busy and gives the customer-care number until the hour's spend drops. A flood of questions can't use up the month in one night.
+
+**Bots and scripts** (`server/guard.js`). The chat is open to anyone, so the paid services are protected:
+- **The voice only speaks what the assistant said.** ElevenLabs reads a sentence only if it's part of a reply this server sent in the last 20 minutes, or one of the widget's own lines ("Sure, one second."). Anything else is refused, so nobody can use our account as a free text-to-speech service. Refusals are logged ("Voice refused…"). If a real reply were ever refused, the widget reads it in the phone's own voice and the review page shows it under Phone problems.
+- **Voice budgets:** `VOICE_CHARS_PER_ADDRESS_HOUR` (default 15,000 characters, about 50 spoken answers) and `VOICE_CHARS_PER_DAY` (default 300,000, everyone together). Audio already made is sent again for free and doesn't count. Past the limit, the browser voice takes over.
+- **Listening (Scribe) budgets:** `LISTENING_PER_ADDRESS_HOUR` (default 40 sessions) and `LISTENING_PER_DAY` (default 3,000). Past them, the browser's own recognizer listens.
+- **Questions per day:** `QUESTIONS_PER_ADDRESS_DAY` (default 300) and `QUESTIONS_PER_VISITOR_DAY` (default 150). After that, the customer-care number. On top of the per-minute limits that were already there.
+- **Scripts are turned away:** requests from curl, Python, headless browsers, crawlers (Googlebot…) or with no browser name get a 403 from the chat, the voice and the listening token.
+- The address used for all limits is the one our proxy saw, so a script can't dodge them by faking `X-Forwarded-For`.
+- Tests and the nightly warm-up run on the server itself and skip these limits.
+
+A script that copies a real browser and asks real questions still gets answers, within these limits, so the most it can cost is the hourly limit. Stopping that too needs a "are you human" check (Cloudflare Turnstile), which needs a free Cloudflare account.
 
 **Settings page:** `/admin.html` switches between **Demo** (answers through the Claude app on this computer, free) and **Live** (through the API key). It also takes the Anthropic, Google and ElevenLabs keys and tests them. For ElevenLabs it lists your voices (Indian-accent ones first), shows the credits left, picks the speech model and plays a sample. It also sets both budgets. Changes apply without a restart and are saved to `.env`. Keys are never shown again, only their last 4 characters. The page opens only on this computer, or anywhere with the `REPORT_TOKEN` password.
 
