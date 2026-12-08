@@ -4,3 +4,5 @@ data/usage/
 data/quality/
 models/
 data/failures/
+data/callbacks.json
+data/callbacks.json.tmp

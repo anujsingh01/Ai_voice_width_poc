@@ -21,7 +21,7 @@ export const TOOLS = [
         min_price: { type: "number", description: "Lowest price in rupees." },
         max_price: { type: "number", description: "Highest price in rupees." },
         in_stock_only: { type: "boolean", description: "Only products that can be bought now. Default true." },
-        sort: { type: "string", enum: ["relevance", "price_low_to_high", "price_high_to_low", "discount_high_to_low", "watts_high_to_low", "watts_low_to_high", "newest"], description: "Default relevance. discount_high_to_low is for offers, deals and sales (an empty query searches the whole store). Watts sorting is for appliances (most powerful, lowest power draw). newest is for new launches (only products added in the last 45 days; an empty query searches the whole store)." },
+        sort: { type: "string", enum: ["relevance", "price_low_to_high", "price_high_to_low", "discount_high_to_low", "watts_high_to_low", "watts_low_to_high", "size_high_to_low", "size_low_to_high", "newest"], description: "Default relevance. discount_high_to_low is for offers, deals and sales (an empty query searches the whole store). Watts sorting is for appliances (most powerful, lowest power draw). Size sorting is for \"a bigger / smaller one\" (tawas and pans by cm, cookers and kadais by litres). newest is for new launches (only products added in the last 45 days; an empty query searches the whole store)." },
         limit: { type: "integer", description: "How many products, 1-10. Default 6." },
       },
       required: ["query"],
@@ -163,6 +163,19 @@ function inCategory(d, want) {
   return want.split(">").map((s) => s.trim().replace(/s$/, "")).filter((s) => s && !GROUPS.test(s)).some((s) => title.includes(s));
 }
 
+// A product's size for "a bigger one": its diameter in cm (tawas, pans), or
+// else its capacity in litres (cookers, kadais), from the title or specs.
+function sizeOf(d) {
+  // Sizes sold as options on one page ("25 cm", "28 cm"): the biggest in stock.
+  const opts = (d.variants ?? []).filter((v) => v.inStock !== false).map((v) => sizeOf({ title: v.label ?? "", specs: {} })).filter(Boolean);
+  if (opts.length) return Math.max(...opts);
+  const text = `${d.title} ${Object.entries(d.specs ?? {}).map(([k, v]) => `${k} ${v}`).join(" ")}`;
+  const cm = text.match(/(\d+(?:\.\d+)?)\s*cm\b/i);
+  if (cm) return Number(cm[1]);
+  const l = text.match(/(\d+(?:\.\d+)?)\s*(?:l|ltr|ltrs|litres?|liters?)\b/i);
+  return l ? Number(l[1]) : 0;
+}
+
 function searchProducts(index, input) {
   {
     const limit = Math.min(10, Math.max(1, Number(input.limit) || 6));
@@ -247,6 +260,10 @@ function searchProducts(index, input) {
       }
     }
     if (input.sort === "newest") found = found.filter(isNew).sort((a, b) => Date.parse(b.firstSeen) - Date.parse(a.firstSeen));
+    if (input.sort?.startsWith("size")) {
+      found = found.filter(sizeOf);
+      found = [...found].sort((a, b) => (input.sort === "size_high_to_low" ? sizeOf(b) - sizeOf(a) : sizeOf(a) - sizeOf(b)));
+    }
     if (input.sort?.startsWith("watts")) {
       found = found.filter(watts);
       found = [...found].sort((a, b) => (input.sort === "watts_high_to_low" ? watts(b) - watts(a) : watts(a) - watts(b)));
@@ -255,7 +272,7 @@ function searchProducts(index, input) {
       // New-product tracking starts with the first weekly scrape; until a product carries a date, nothing is known.
       return index.docs.some((d) => d.firstSeen)
         ? "No products were added to the store in the last 45 days. Say so in a few words and show a well-discounted everyday product of that kind instead, without calling it popular."
-        : "Which products are new isn't known yet. Don't say whether there are new products; show a well-discounted everyday product of that kind instead, without calling it popular.";
+        : `Which products are new isn't known yet. Don't say whether there are new products: say you don't have the latest launches with you, offer to have our team get back to them about new launches (ask for their phone number or email), and meanwhile show one of these well-discounted products (with its price and link), without calling it popular or new.\n\n${searchProducts(index, { ...input, sort: "discount_high_to_low", limit: 3 })}`;
     }
     if (!found.length) return `${NONE}. Try other words, a broader category, or no price filter.`;
     // Facts about the whole line they named ("Svachh") or the whole category,
@@ -289,7 +306,7 @@ export function runTool(index, name, input = {}) {
   }
   if (name === "store_policy") {
     const pages = index.search(String(input.topic ?? ""), 40, String(input.topic ?? "")).filter((d) => d.kind !== "product").slice(0, 2);
-    return pages.length ? pages.map((d) => formatDoc(d)).join("\n\n---\n\n") : "No store page covers that. Give the customer-care contact.";
+    return pages.length ? pages.map((d) => formatDoc(d)).join("\n\n---\n\n") : "No store page covers that. Say you don't have that detail right now, offer to have our team get back to them (ask for their phone number or email), and give the customer-care contact.";
   }
   return `Unknown tool ${name}.`;
 }

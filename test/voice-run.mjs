@@ -66,5 +66,5 @@ for (const name of names) {
 }
 if (retried.length) console.log(`Passed only on a second try: ${retried.filter((n) => !fails.some((f) => f.startsWith(`FAIL ${n}:`))).join(", ") || "none"}`);
 console.log(`${passed} of ${names.length} passed (${Math.round((Date.now() - started) / 1000)} s)`);
-for (const f of fails) console.log(" ", f.slice(0, 500));
+for (const f of fails) console.log(" ", f.slice(0, 3000));
 done(passed === names.length ? 0 : 1);

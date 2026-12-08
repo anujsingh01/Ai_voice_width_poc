@@ -25,6 +25,11 @@
     th { background: #f1eae2; font-weight: 600; }
     .msg { padding: 14px 16px; border-radius: 10px; background: #fff8e1; border: 1px solid #ffe082; margin-bottom: 20px; display: none; }
     .warn { color: #a50d26; font-weight: 600; }
+    #callbacks td { white-space: normal; vertical-align: top; text-align: left; }
+    #callbacks .chat { max-width: 520px; font-size: 13px; color: #3d3633; }
+    #callbacks .chat b { color: #1f1b1a; }
+    #callbacks tr.done { opacity: .45; }
+    #callbacks button { padding: 4px 10px; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -37,6 +42,9 @@
       <button id="load">Show report</button>
     </div>
     <div id="msg" class="msg"></div>
+    <h2>Customers waiting for a call back <span id="cbcount" class="warn"></span></h2>
+    <p class="sub">When the assistant didn't have an answer, it offered a call back and the customer left a number or email. Call them, then tick Done. Done requests are deleted after 30 days.</p>
+    <div class="wrap" style="margin-bottom:28px"><table id="callbacks"></table></div>
     <div id="tiles" class="tiles"></div>
     <div class="wrap"><table id="table"></table></div>
     <h2>Voice: how long customers wait</h2>
@@ -125,8 +133,29 @@
       fetch("/api/report?days=" + $("days").value, { headers: token ? { Authorization: "Bearer " + token } : {} })
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Could not load the report"); return j; }); })
         .then(show)
+        .then(loadCallbacks)
         .catch(function (e) { var m = $("msg"); m.textContent = e.message; m.style.display = "block"; });
     }
+    function esc(t) { var d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
+    function authed() { var t = $("token").value.trim(); return t ? { Authorization: "Bearer " + t } : {}; }
+    function showCallbacks(j) {
+      $("cbcount").textContent = j.pending ? "(" + j.pending + " waiting)" : "";
+      var rows = j.list.map(function (c) {
+        var when = new Date(c.updatedAt || c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+        var chat = (c.chat || []).map(function (m) { return (m.role === "user" ? "<b>Customer:</b> " : "Assistant: ") + esc(m.text); }).join("<br>");
+        var contact = [c.phone ? '<a href="tel:+91' + esc(c.phone.replace(/^0/, "")) + '">' + esc(c.phone) + "</a>" : "", c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : ""].filter(Boolean).join("<br>");
+        return '<tr class="' + (c.doneAt ? "done" : "") + '"><td>' + esc(when) + "</td><td>" + contact + "</td><td>" + esc(c.lang || "") + (c.mode === "voice" ? " (voice)" : "") + '</td><td class="chat">' + chat + '</td><td><button data-id="' + esc(c.id) + '">' + (c.doneAt ? "Undo" : "Done") + "</button></td></tr>";
+      }).join("");
+      $("callbacks").innerHTML = "<tr><th>When</th><th>Contact</th><th>Language</th><th>What they asked</th><th></th></tr>" + (rows || '<tr><td colspan="5">No call-back requests yet.</td></tr>');
+    }
+    function loadCallbacks() {
+      fetch("/api/callbacks", { headers: authed() }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j) showCallbacks(j); });
+    }
+    $("callbacks").onclick = function (e) {
+      var id = e.target.getAttribute && e.target.getAttribute("data-id");
+      if (!id) return;
+      fetch("/api/callbacks/done", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authed()), body: JSON.stringify({ id: id }) }).then(loadCallbacks);
+    };
     $("load").onclick = load;
     $("days").onchange = load;
     load();

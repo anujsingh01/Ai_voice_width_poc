@@ -1325,6 +1325,7 @@
     player.pause();
     if (canSpeak) speechSynthesis.cancel();
     speakQueue = 0;
+    micBack(); // iPhone: the voice has stopped, so the mic comes back
   }
 
   // ---------- talking over the assistant (barge-in) ----------
@@ -1334,6 +1335,13 @@
   // word like "wait" / "ruko"). Then the voice stops at once, the rest of the
   // reply is dropped, and their words, first ones included, become the next
   // question once they pause.
+  // A sound with no words in it that the speech service writes down from noise,
+  // a breath or the room ("Hmm.", "हम्म।", "Uh"): never shown in the box,
+  // never sent, never cuts into an answer. A lone "Hello." counts too once the
+  // chat has begun (as a first message it's a real greeting).
+  var FILLER = /^[\s.,!?।…-]*(?:h+m+|u+m+|u+h+|a+h+|o+h+|e+r+m*|mm+|hm+|हम्म*|हम|हूँ*|हुं|हूं|उम्म*|उं+|अं+|आ+ह?|ओह|उह)[\s.,!?।…-]*$/i;
+  var GREETING = /^[\s.,!?।…-]*(?:hello+|hi|hey|हेलो|हैलो|हलो|हाय)[\s.,!?।…-]*$/i;
+  function noWords(t) { return FILLER.test(t || "") || (GREETING.test(t || "") && history.some(function (m) { return m.role === "user"; })); }
   var STOP_WORDS = /\b(stop|wait|hold on|one (sec|second|minute)|excuse me|sorry|no no|ruko|ruk|ruko na|bas|suno|suniye|sunie|ek (minute|second)|arre|nahi nahi)\b|रुको|रुकिए|बस|सुनो|सुनिए/i;
   // The same word however the recognizer or the reply writes it ("5 L" / "5 litre", "Rs" / "rupees").
   var SAME = { l: "litre", liter: "litre", liters: "litre", litres: "litre", ltr: "litre", rs: "rupees", rupee: "rupees", percent: "%", w: "watt", watts: "watt" };
@@ -1341,7 +1349,7 @@
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ").forEach(function (w, i) { SAME[w] = String(i); });
   [["thirty", 30], ["forty", 40], ["fifty", 50], ["sixty", 60], ["seventy", 70], ["eighty", 80], ["ninety", 90], ["hundred", 100], ["thousand", 1000]].forEach(function (p) { SAME[p[0]] = String(p[1]); });
   var words = function (t) {
-    return (t || "").toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/(\d)([a-z])/g, "$1 $2").replace(/[^\p{L}\p{N}.\s]/gu, " ").replace(/\.(\s|$)/g, " ")
+    return (t || "").toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/(\d)([a-z])/g, "$1 $2").replace(/[^\p{L}\p{M}\p{N}.\s]/gu, " ").replace(/\.(\s|$)/g, " ")
       .split(/\s+/).filter(Boolean).map(function (x) { return SAME[x] || x; });
   };
   // Whether words heard while the assistant speaks are the customer, not the
@@ -1614,6 +1622,7 @@
     var r = recorder;
     if (!IOS || !r || r.away) return;
     r.away = true;
+    r.seq = (r.seq || 0) + 1; // a micBack still waiting for the mic is now stale
     if (!r.stream) return; // still starting: let go as soon as it has started
     try { if (r.src) r.src.disconnect(); r.stream.getTracks().forEach(function (k) { k.stop(); }); } catch (e) {}
     r.stream = null; r.src = null;
@@ -1622,9 +1631,13 @@
     var r = recorder;
     if (!r || !r.away) return;
     r.away = false;
+    // Still starting (its first getUserMedia pending): it connects the mic itself.
+    if (!r.node) return;
+    var seq = r.seq = (r.seq || 0) + 1;
     if (r.ctx && r.ctx.resume) r.ctx.resume();
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: !useCloud(), channelCount: 1 } }).then(function (stream) {
-      if (recorder !== r || r.away) { stream.getTracks().forEach(function (k) { k.stop(); }); return; }
+      if (recorder !== r || r.away || r.seq !== seq) { stream.getTracks().forEach(function (k) { k.stop(); }); return; }
+      try { if (r.src) r.src.disconnect(); if (r.stream) r.stream.getTracks().forEach(function (k) { k.stop(); }); } catch (e) {}
       var src = r.ctx.createMediaStreamSource(stream);
       src.connect(r.node);
       r.stream = stream; r.src = src;
@@ -2049,6 +2062,8 @@
   var cloudWatch = null, cloudKeepGate = false, cloudPrefix = "";
   // The first half of a question they carried on from: its bubble stays and becomes the whole question.
   var carried = null;
+  // The customer typed in the box themselves (the mic's words are put there by code).
+  var typed = false;
   // Not on iPhones: there the mic is let go while the assistant speaks (micAway), so they tap to interrupt.
   function cloudBargeOn() { return cfg.cloudTalkOver && useCloud() && !IOS; }
   function stopCloudWatch(keepSending) {
@@ -2090,7 +2105,7 @@
       w.handler = c.onMessage = function (m) {
         if (cloudWatch !== w || current !== me) return;
         var t = (m.text || "").trim(), type = m.message_type, done = /^committed_transcript/.test(type);
-        if (!t || !(done || type === "partial_transcript")) return;
+        if (!t || noWords(t) || !(done || type === "partial_transcript")) return;
         // The server hasn't said yet whether the turn just sent was meant for the
         // assistant: hold this. Cutting in now would stitch other people's talk
         // onto it and send it again and again while they keep talking.
@@ -2161,8 +2176,14 @@
       // "I'm done"). Words just said are still asked, as typed text.
       finish: function () {
         var text = turn.partial && Date.now() - turn.partialAt < 2500 ? turn.partial : "";
+        // The first half of a question they carried on from is asked too (its bubble stays).
+        if (cloudPrefix) text = (cloudPrefix + " " + text).trim();
+        var keep = carried;
+        carried = null; cloudPrefix = "";
         close(); input.value = ""; setVoiceMode(false);
+        carried = keep;
         if (text) send(text);
+        else if (carried) { carried.el.remove(); carried = null; }
       },
       cancel: function () { close(); },
     };
@@ -2177,6 +2198,7 @@
     }
     function finish(text) {
       if (turn.done) return;
+      if (noWords(text)) { turn.partial = ""; if (!cloudPrefix) input.value = ""; setStatus("Listening… take your time"); return; }
       // The reply's own words heard back as it ended (speakers loud, echo
       // cancellation weak): not the customer. Keep listening.
       if (echoOf && Date.now() < echoOf.until + 4000) {
@@ -2203,15 +2225,28 @@
       cloudBroken = true;
       if (voiceMode) listen();
     }
+    function askCarried() {
+      if (!cloudPrefix || turn.done) return false;
+      var p = cloudPrefix;
+      cloudPrefix = "";
+      close();
+      input.value = "";
+      lastTurn = { text: p };
+      lastWordsAt = Date.now();
+      send(p, "voice");
+      return true;
+    }
     turn.idle = setTimeout(function () {
-      if (turn.done || turn.partial) return;
+      if (turn.done || turn.partial || askCarried()) return;
       close();
       setVoiceMode(false);
       setStatus("The mic went to sleep after a quiet minute. Tap it to talk again.");
     }, 60000);
     // Words carried over from cutting into the answer: if nothing more comes,
     // they don't stay in the box as if the customer had typed them.
-    if (input.value) turn.safety = setTimeout(function () { if (!turn.done && !turn.partial) input.value = ""; }, 4000);
+    // And half a question they were cut off in (cloudPrefix) is asked as it is:
+    // a stray "hmm" after it must never leave it unanswered.
+    if (input.value || cloudPrefix) turn.safety = setTimeout(function () { if (!turn.done && !turn.partial && !askCarried()) input.value = ""; }, 4000);
     openCloud().then(function (c) {
       if (turn.done) return;
       turn.c = c;
@@ -2233,6 +2268,7 @@
         var type = m.message_type;
         if (type === "partial_transcript") {
           var np = (m.text || "").trim(), bare = function (x) { return x.replace(/[.,!?।\s]+/g, " ").trim(); };
+          if (noWords(np)) return;
           // New words (not just punctuation added a moment later): when the customer last spoke.
           if (bare(np) !== bare(turn.partial)) turn.partialAt = Date.now();
           turn.partial = np;
@@ -2250,6 +2286,7 @@
               var was = turn.partial;
               turn.safety = setTimeout(function () {
                 if (turn.done || turn.partial !== was) return;
+                if (askCarried()) return;
                 turn.partial = ""; input.value = "";
                 setStatus("Listening… take your time");
               }, 1500);
@@ -2417,6 +2454,8 @@
       if (listening) listening.cancel();
       // Half a question that will now never be finished: it wasn't asked.
       if (carried) { carried.el.remove(); carried = null; cloudPrefix = ""; }
+      // Words the mic was still writing in the box aren't something they typed.
+      if (!typed) input.value = "";
       if (recognition) { recognition.onend = recognition.onresult = null; try { recognition.abort(); } catch (e) {} recognition = null; }
       stopBarge();
       setStatus("");
@@ -2518,6 +2557,7 @@
   // ---------- chat ----------
   // ready: an answer prepared while the customer paused (prepareAnswer).
   async function send(text, mode, ready) {
+    typed = false;
     text = text.trim();
     if (!text || busy) { if (ready) ready.drop(); return; }
     var forMe = forMeNext;
@@ -2549,7 +2589,7 @@
     var raw = "", full = "", found = null, gated = false, failed = false, goAhead = mode !== "voice", notForMe = false, ackWaiting = false, turnLevel = mode === "voice" ? pendingLevel : 0, spokenUpTo = 0, spokenBefore = "", streamDone = false, stopped = false, joined = false, sentAt = Date.now();
     var aborter = ready ? ready.aborter : window.AbortController ? new AbortController() : null;
     // Nothing back at all after 40 s: stop waiting rather than sit on "Thinking…".
-    var timedOut = false, slowT = setTimeout(function () { if (!full && !stopped && aborter) { timedOut = true; aborter.abort(); } }, 40000);
+    var timedOut = false, slowT = setTimeout(function () { if (!raw.replace(/[\u0000-\u001f]/g, "").trim() && !stopped && aborter) { timedOut = true; aborter.abort(); } }, 40000);
     // Timing for the pilot report (voice turns): when the customer's last word
     // was heard (Scribe tells us; otherwise unknown), when the question went
     // off, when the first sound came back, and whether they cut in.
@@ -2587,7 +2627,7 @@
         if (streamDone && h && h.role === "assistant") { if (!h.shown) h.shown = h.content + " …"; h.content = heardNote(me.heard()); save(); }
         if (!cutOff) report("interrupted");
       },
-      mute: function () { shouldSpeak = false; if (streamDone && current === me) current = null; },
+      mute: function () { shouldSpeak = false; clearTimeout(ackTimer); stopHolds(); ackWaiting = false; if (streamDone && current === me) current = null; },
       // The server has said whether these words were meant for the assistant.
       ready: function () { return goAhead || !!full || stopped; },
     };
@@ -2598,7 +2638,7 @@
     // Only once the server says the words were meant for the assistant: no
     // "one second" to someone on a phone call nearby.
     function sayAck() {
-      if (full || stopped || current !== me || ackedLast) { ackedLast = false; return; }
+      if (full || stopped || current !== me || !shouldSpeak || ackedLast) { ackedLast = false; return; }
       var a = ackFor(text);
       acked = ackedLast = true;
       spokenBefore += " " + a;
@@ -2608,7 +2648,7 @@
     // Still nothing about 2.5 s after that: a holding line, at most twice.
     var holdTimers = mode === "voice" && shouldSpeak ? [3200, 5700].map(function (ms, n) {
       return setTimeout(function () {
-        if (full || stopped || current !== me || !goAhead) return;
+        if (full || stopped || current !== me || !goAhead || !shouldSpeak) return;
         var h = holdFor(text, n);
         spokenBefore += " " + h;
         speak(h, afterSpeech);
@@ -2643,6 +2683,7 @@
       if (streamDone && speakQueue === 0) {
         report("done");
         current = null;
+        micBack(); // iPhone: the whole answer has been read, so the mic comes back
         // The voice may still be in the room for a moment after it stops.
         echoOf = { text: me.text(), until: Date.now() + 2500 };
         speechEndAt = performance.now();
@@ -2766,8 +2807,9 @@
           lastTurn = { text: h.text };
           send(h.text, "voice");
         } else {
-          if (!listening) listen();
+          // Set first, so the new turn clears it if nothing more comes.
           if (h) input.value = h.text;
+          if (!listening) listen();
         }
       }
       return;
@@ -2965,6 +3007,7 @@
     listen();
   };
   input.oninput = function () {
+    typed = !!input.value;
     fitInput();
     sendBtn.disabled = busy || !input.value.trim();
     clearTimeout(nudgeTimer);

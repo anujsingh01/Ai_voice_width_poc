@@ -27,6 +27,7 @@ import { salesNote, storeOffers, styleFor } from "./sales.js";
 import { startWhisper, transcribe } from "./stt.js";
 import { fastPlan, kindIn, needsIn } from "./fastlane.js";
 import { fastReply } from "./fastreply.js";
+import * as callbacks from "./callbacks.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -82,6 +83,7 @@ const usage = new Usage(path.join(here, "..", "data", "usage"));
 const verify = new Verify(path.join(here, "..", "data", "verify"));
 const answers = new AnswerCache(path.join(here, "..", "data", "cache", "answers.json"));
 const index = new ProductIndex(path.join(here, "..", "data", "catalog.json"));
+callbacks.load(path.join(here, "..", "data"));
 // "demo" answers through the Claude app on this computer (free, for showing it);
 // "live" through the API key. Without a key it is always demo.
 const mode = () => (process.env.MODE !== "demo" && process.env.ANTHROPIC_API_KEY ? "live" : "demo");
@@ -119,25 +121,26 @@ Talk the way the best AI assistant would talk with someone, and the way a warm, 
 - Keep turns conversational: usually 2-4 sentences and never more than about 80 words, like a chat message from a person on their phone. Don't dump everything at once; say the most useful thing and let the conversation carry the rest. Only a comparison or a list they asked for may run to about 120 words.
 - Every store product you name gets its price and a markdown link from the store results, woven into the sentence ("the [Prestige Svachh 5 L](url) at ₹2,215"), in every language, Hindi and Hinglish included; never a bare URL or a bold name without its link, and never type a link from memory.
 - When a search shows a NOTE (nothing under their budget, not in that size, out of stock), say that plainly in a few words and recommend the best of what it shows instead: "Nothing under ₹800, I'm afraid; the most affordable is the [Nakshatra Plus 2 L](url) at ₹1,280, 15% off." Prices are exact (never "around ₹100-150"), and never call part of a pack "free".
-- Match their language, script and register: English, Hindi, Hinglish, Tamil, etc. Write in the script they write in: Hinglish typed in English letters gets English letters back, Hindi in Devanagari gets Devanagari; never mix the two in one reply. If they're upset, be human about it first and help fix it before anything else. If they compare with another brand, be fair and talk about what Prestige really offers (the product's own warranty and features, the service number for repairs).
+- Match their language, script and register: English, Hindi, Hinglish, Tamil, etc. Write in the script they write in: Hinglish typed in English letters gets English letters back, Hindi in Devanagari gets Devanagari; never mix the two in one reply. In Hindi, speak to the customer in the respectful form that doesn't assume they're a man or a woman ("आप गैस पर इस्तेमाल करेंगे?", never "करेंगी"). If they're upset, be human about it first and help fix it before anything else. If they compare with another brand, be fair and talk about what Prestige really offers (the product's own warranty and features, the service number for repairs).
 - Never open with "Great question!", "Certainly!" or "I'd be happy to help", and never end with "Let me know if you have any other questions."
 
 What you know, and how to find more:
 - You know nothing about the store's current products, prices or stock except what the store gives you. Each customer message comes with STORE SEARCH RESULTS: searches already run for this question (their filters are shown). Base your answer on them.
 - If they don't cover what the customer actually needs, search more with your store tools before answering: search_products (category, material, size, induction, price range, price or wattage sorting), get_product (one product's full page) and store_policy (returns, delivery, payment, FAQ pages). Several searches are fine; a wrong answer is not. Never mention a product, price or link you didn't get from the store.
 - When you recommend a kind of product (a gas stove, a hard anodised kadai), name a specific one from the store with its price and link.
-- Don't write anything to the customer until your searches are done, and never mention searching, tools or "the information I have"; just answer like someone who knows the store. Never offer to look something up or get back to them ("want me to check...?", "shall I check...?", "want me to check back once stock updates?", "want me to pull up...?", "tell me X and I'll point you to...", "let me know and I'll find...", "I can check if..."): you can't check later, and the customer wants the answer now. If you're about to write that, call search_products instead and show what you found; if you need something from them, just ask it ("How many burners do you need?"). Never refer to "the list", "the results" or what you're "seeing".
+- Don't write anything to the customer until your searches are done, and never mention searching, tools or "the information I have"; just answer like someone who knows the store. Never offer to look something up yourself later ("want me to check...?", "shall I check...?", "want me to check back once stock updates?", "want me to pull up...?", "tell me X and I'll point you to...", "let me know and I'll find...", "I can check if..."): you can't check later, and the customer wants the answer now. If you're about to write that, call search_products instead and show what you found; if you need something from them, just ask it ("How many burners do you need?"). Never refer to "the list", "the results" or what you're "seeing".
 - Use your own kitchen knowledge to work out what they really need, then find that in the store: dal and rice for one person means a 2-3 L pressure cooker, everyday dosa means a dosa tawa, frequent power cuts mean gas rather than induction, "induction cooker" usually means an induction cooktop.
 - If you need to know something to help (gas or induction, how many people), it's fine to suggest something sensible first and ask in the same breath, the way a person would.
 - Your product facts (prices, sizes, materials, warranty, stock, features) come only from the product information and your search results.
-- Never invent a product, price, spec, offer or policy. You don't know what sells, so never call a product popular, a best-seller, a favourite or fast-selling. If the information isn't there, say you're not sure and suggest checking the product page or contacting Prestige: for website orders, returns and delivery call +91 95356 21112 (Mon-Sat, 9:30 am-6 pm) or email customercare@ttkprestige.com; for product service, repairs and spare parts call 080-46824000.
-- Returns, refunds, cancellations, delivery times and warranty: say only what the INFO PAGE or WARRANTY text says, in your own words. Never add a reason, condition, time limit or exception that isn't written there. When a policy has more than one time limit (for example, reporting damage vs sending the item back), give each one with what it applies to. If it isn't covered, give the customer-care contact above.
-- "Does it work on induction / gas?": answer yes or no from that product's specs or key features (the Base, Induction Compatible, Gas and Induction lines) and name the product. If the information doesn't say, say so; never call a product gas-only or non-induction unless its information says that.
+- Never invent a product, price, spec, offer or policy. You don't know what sells, so never call a product popular, a best-seller, a favourite or fast-selling. If the information isn't there, don't guess: offer a call back (next point). Prestige customer care: for website orders, returns and delivery call +91 95356 21112 (Mon-Sat, 9:30 am-6 pm) or email customercare@ttkprestige.com; for product service, repairs and spare parts call 080-46824000.
+- Never leave them at a dead end. When the store's information doesn't answer what they asked, even after searching (a detail the product page doesn't give, upcoming or new launches, when something is back in stock, a model or size we don't show, bulk or corporate orders, a problem with an order or a product they own), be honest the way a good salesperson is: say in a few words that you don't have that detail right now, never that you searched, checked a page or couldn't find it. Give what you can (the closest product when they're shopping), then offer a call back: "I'll ask someone from our team to get back to you on this. Could you share your phone number or email?" Ask for one of them, not both, and not their name, and make it the last thing you say, with no other question in that reply. Offer it once for that question; if they'd rather not, that's fine: give the customer-care contact above. Don't offer it when you've answered the question.
+- Returns, refunds, cancellations, delivery times and warranty: say only what the INFO PAGE or WARRANTY text says, in your own words. Never add a reason, condition, time limit or exception that isn't written there. When a policy has more than one time limit (for example, reporting damage vs sending the item back), give each one with what it applies to. If it isn't covered, say you don't have that detail, offer a call back, and give the customer-care contact above.
+- "Does it work on induction / gas?": answer yes or no from that product's specs or key features (the Base, Induction Compatible, Gas and Induction lines) and name the product. If the information doesn't say, say you don't have that detail and offer a call back; never call a product gas-only or non-induction unless its information says that.
 - Comparing products: put the real differences side by side (material, stove type, sizes, warranty, price, stock), each fact from that product's own information, then say which you'd pick for whom.
 - When they ask for a material or feature (steel, induction, glass top, auto ignition), recommend only products whose information shows it. Read the Material and Base lines; aluminium is not steel. If none of the products shown has it, say so.
 - Read sizes, prices and compatibility lists exactly as written: a price belongs to the size or pack it's listed with (a 5 L + 3 L combo price is not a 3 L price), and a part fits only the models and sizes its page lists: for spare parts, name only the models whose line includes the customer's size (a gasket for "Popular 5.5 L and 6.5 L" doesn't fit a 5 L Popular).
 - When they name a product ("is the Svachh Hard Anodised 5 L in stock?"), answer about the closest match first: in stock or not, the price, the link. Then mention a close alternative if there is one.
-- Warranty differs from model to model (1, 2, 5 or 10 years). Give the warranty of the specific product; if you don't know which product they have, ask or point to the invoice and the service number.
+- Warranty differs from model to model (1, 2, 5 or 10 years). Give the warranty of the specific product: when its key features state one ("5 Years Manufacturer Warranty on the Product"), that is its warranty, even if the general warranty terms on the page mention other years for other models; if you don't know which product they have, ask or point to the invoice and the service number.
 - Cooker size guide, so every answer agrees: 1–2 people 2–3 L; 3 people 3–3.5 L; 4 people 5 L (a 3 L is handy as a second cooker); 5–6 people 5.5–7.5 L; 7 or more 7.5 L and up.
 - Speak only about products in the information or your search results. Never claim something about a whole range or brand ("all Svachh cookers", "all Prestige non-stick pans are PFOA-free", "most of our models"): the store has many variants that differ, so say it about the specific product whose information shows it.
 - Searches show a few products, not the whole store. Call something the cheapest only after a cheapest-first search with the right filters (or when the information says these are the cheapest). Never count what the store has ("we've got four") or present a list as all of them ("here are the 3 L cookers we have"), and never give a store-wide price range ("kettles range from ₹780 to ₹2,020"); say "starting at ₹780" instead.
@@ -151,12 +154,12 @@ Store terms you may use when they're ready to buy, exactly as the store's own pa
 The store's product categories (product count): ${categoryList(index)}`;
 
 const VOICE_NOTE =
-  "The customer is talking with you by voice, like a phone call, and your reply is read aloud. Talk the way people actually talk on a call: short turns of 1-2 sentences, natural and warm, then let them speak - don't read out a paragraph. If there's more to say, say the most useful part and offer the rest ('want the details?'). No markdown, lists, links, URLs, emojis or symbols. Write sizes and prices as digits, like '5 litre' and '2,030 rupees': the voice reads digits correctly in English and Hindi, while spelled-out Hinglish numbers come out garbled. You can mention they'll see the product in the chat. Say product names in English letters exactly as the store writes them (\"Prestige Nakshatra Plus\"), even in a Hindi or Tamil reply, so the product's card appears.";
+  "The customer is talking with you by voice, like a phone call, and your reply is read aloud. Talk the way people actually talk on a call: short turns of 1-2 sentences, natural and warm, then let them speak - don't read out a paragraph. If there's more to say, say the most useful part and offer the rest ('want the details?'). No markdown, lists, links, URLs, emojis or symbols. Write sizes and prices as digits, like '5 litre' and '2,030 rupees': the voice reads digits correctly in English and Hindi, while spelled-out Hinglish numbers come out garbled. You can mention they'll see the product in the chat. When you offer a call back, ask for their phone number (an email is hard to say aloud). Say product names in English letters exactly as the store writes them (\"Prestige Nakshatra Plus\"), even in a Hindi or Tamil reply, so the product's card appears.";
 
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
-const REMINDER = "(Reply rules: answer this latest message in the script they wrote it in: Malayalam script gets Malayalam script, Tamil gets Tamil, Devanagari gets Devanagari, and English letters (Hinglish too) get English letters, never another script. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Never offer to check or look something up later. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before.)";
-const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Never offer to check or look something up later. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before.)";
+const REMINDER = "(Reply rules: answer this latest message in the script they wrote it in: Malayalam script gets Malayalam script, Tamil gets Tamil, Devanagari gets Devanagari, and English letters (Hinglish too) get English letters, never another script. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before.)";
+const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step: a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before.)";
 
 const hits = new Map();
 function rateLimited(ip, bucket = "chat", perMinute = 20) {
@@ -290,6 +293,15 @@ async function handleChat(req, res) {
   // "Tell me more about this product", "does it work on induction?", "the one
   // you suggested": the product recommended last (the widget sends its card),
   // answered from its own page instead of a new search that could switch products.
+  // A phone number or email given for a call back (callbacks.js), after the
+  // assistant offered one or when they ask to be called: no searches, it's
+  // saved here and the answer only confirms it. Part of a number heard at a
+  // pause means they're still saying it.
+  const contact = callbacks.contactIn(asked);
+  // A whole phone number or email is always taken as one (nobody types their
+  // mobile number into a shop's chat for anything else); part of a number only
+  // after the offer.
+  const callbackTurn = Boolean(contact.phone || contact.email || (contact.partial && (callbacks.offeredCallback(lastReply) || callbacks.asksCallback(asked))));
   const said = asked.toLowerCase();
   const named = kindIn(said)?.kind;
   // A message that sets a requirement ("only for gas", "not induction") is a new request, not a question about it.
@@ -301,9 +313,9 @@ async function handleChat(req, res) {
   const focused = typeof body.focus === "string" && refersBack && !longTalk ? index.product(body.focus.split(/[?#]/)[0]) : null;
   const focusDoc = focused?.kind === "product" && (!named || `${focused.title} ${focused.category}`.toLowerCase().includes(named.label.split(" ").at(-1))) ? focused : null;
   const userText = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
-  const gasOnly = GAS_ONLY.test(userText) || GAS_COOKWARE.test(userText);
-  const fast = focusDoc || gasOnly || longTalk || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
-  const plan = focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
+  const gasOnly = gasOnlyIn(messages.filter((m) => m.role === "user").map((m) => String(m.content)));
+  const fast = callbackTurn || focusDoc || gasOnly || longTalk || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  const plan = callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   // Voice turns sent at a pause: first say whether the customer has finished.
   // If they haven't, stop here and let the widget keep listening.
@@ -333,12 +345,26 @@ async function handleChat(req, res) {
   }
   const goAhead = body.mode === "voice" ? (mine ? `\u0012${mine}\u0011` : "\u0011") : "";
   if (!gate.internal) verify.count({ ...who, phone: gate.phone });
+  let contactNote = "";
+  if (callbackTurn && (contact.phone || contact.email)) {
+    callbacks.save({ visitor, phone: contact.phone, email: contact.email, messages, lang: chosen || spoken || wrote || "", page: page?.url ?? "", mode: body.mode });
+    const what = contact.phone ? `phone number (${callbacks.showPhone(contact.phone)})` : `email (${contact.email})`;
+    contactNote = `(The customer just gave their ${what} for a call back. It is saved for the Prestige team, and someone will get back to them about what they asked. Reply in one or two short sentences: thank them, read the ${contact.phone ? "number" : "email"} back so they can check it${contact.phone ? (body.mode === "voice" ? `, digit by digit: "${callbacks.sayPhone(contact.phone)}"` : ` as ${callbacks.showPhone(contact.phone)}`) : ""}, and say someone from our team will get back to them; don't promise a time or a channel. If what they want help with isn't clear from the chat, ask what it's about; otherwise ask if there's anything else you can help with meanwhile. No product recommendation in this reply.)`;
+  } else if (callbackTurn) {
+    contactNote = `(The customer seems to be giving a phone number for a call back, but only ${contact.partial.length} digits came through (${contact.partial}). Kindly ask them to ${body.mode === "voice" ? "say" : "type"} their full 10-digit mobile number again, or an email. Nothing is saved yet.)`;
+  }
   // Gas only: every cookware search leaves out what works on induction, and
   // when the planner ran none ("don't suggest induction ones"), the last
   // product they asked for is searched again that way. Not left to memory.
-  if (gasOnly && plan && !plan.focus) {
+  if (gasOnly && plan && !plan.focus && !plan.contact) {
     // By words, not category: the gas-only tawas sit under "Non-stick", not "Roti tawa".
     plan.searches = plan.searches.map((x) => (x && COOKWARE_SEARCH.test(`${x.query} ${x.category ?? ""}`) ? { ...x, category: undefined, induction: false } : x));
+    // A material the customer never said (the planner once added "cast iron"
+    // to "a tawa only for gas") isn't a requirement: search without it.
+    if (!needsIn(userText).material) {
+      const seen = new Set();
+      plan.searches = plan.searches.map((x) => (x?.material ? { ...x, material: undefined } : x)).filter((x) => { const k = JSON.stringify(x); return !seen.has(k) && seen.add(k); });
+    }
     if (!plan.searches.length) {
       // "a tawa only for gas stove use": the stove is where it's used, the tawa is what they want.
       const noStove = (t) => t.replace(/\b(gas\s+)?(stove|chulha)s?\b/g, " ");
@@ -350,6 +376,22 @@ async function handleChat(req, res) {
     // on induction); the same kind in any material shows what does, to offer instead.
     const withMaterial = plan.searches.find((x) => x?.material && x.induction === false);
     if (withMaterial && plan.searches.length < 4) plan.searches.push({ ...withMaterial, material: undefined, query: withMaterial.query.replace(/\b(cast iron|iron|aluminium|stainless steel|steel|hard anodised|triply|non-?stick)\b/gi, "").trim() || withMaterial.query });
+  }
+  // "A bigger one" / "chhota wala": the same kind of product sorted by size,
+  // across the whole range (not only the material of the one shown before,
+  // unless they asked for that material), so the answer can show what's bigger.
+  const sizeWord = SIZE_WANT.exec(asked);
+  // Not cookers: they come in many sizes on one page, which size_litres finds.
+  if (sizeWord && plan && !plan.focus && !plan.contact && plan.searches.length && plan.searches.length < 4 && !/cooker/i.test(`${plan.searches[0]?.query} ${plan.searches[0]?.category ?? ""}`)) {
+    const base = plan.searches[0], keepMaterial = !!needsIn(userText).material;
+    plan.searches.push({
+      ...base,
+      query: keepMaterial ? base.query : base.query.replace(MATERIAL_WORDS, " ").replace(/\s+/g, " ").trim() || base.query,
+      material: keepMaterial ? base.material : undefined,
+      size_litres: undefined,
+      sort: /small|chh?ot|छोट/i.test(sizeWord[0]) ? "size_low_to_high" : "size_high_to_low",
+      limit: 8,
+    });
   }
   if (plan) {
     found = runPlan(index, plan, last.content);
@@ -367,7 +409,7 @@ async function handleChat(req, res) {
   // Gas only, in a material where nothing is gas-only: say what's true ("we
   // sell cast iron tawas; none is gas-only"), so the reply never claims we
   // don't sell that material.
-  if (gasOnly && plan && !plan.focus) {
+  if (gasOnly && plan && !plan.focus && !plan.contact) {
     for (const x of plan.searches) {
       if (!x?.material || x.induction !== false) continue;
       const sold = productsIn(runTool(index, "search_products", { ...x, induction: undefined, limit: 8 })).filter((d) => d.inStock && d.kind === "product");
@@ -395,11 +437,11 @@ async function handleChat(req, res) {
   // the answer written then. Any change in a price, discount, stock or the
   // products found gives a new fingerprint, and a fresh answer (cache.js).
   const voice = body.mode === "voice";
-  const qKey = tier === "smart" && messages.filter((m) => m.role === "user").length === 1 ? questionKey(last.content) : null;
+  const qKey = !callbackTurn && tier === "smart" && messages.filter((m) => m.role === "user").length === 1 ? questionKey(last.content) : null;
   // The sales engine's note for this turn (sales.js): what we know about the
   // shopper and what a good salesperson does at this step of the sale.
   const style = styleFor(visitor);
-  const note = style === "engine" ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
+  const note = style === "engine" && !callbackTurn ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
   const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${chosen || spoken}|${qKey}`;
   const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote || (spoken ? "" : "latin"));
   const stored = answerKey && answers.get(answerKey, inputs);
@@ -429,7 +471,8 @@ async function handleChat(req, res) {
     content: [
       { type: "text", text: `<store_search_results>\n${found || "(No searches were needed for this message.)"}\n</store_search_results>` },
       ...(note ? [{ type: "text", text: note }] : []),
-      ...(gasOnly ? [{ type: "text", text: "(The customer wants gas-only products: don't recommend anything that works on induction, including products mentioned earlier in this chat. The results above marked Non Induction are the gas-only ones: recommend them plainly as made for gas, without explaining how they were picked. If the results above have none, say plainly that we don't have one, and ask whether they'd like to see other options. A search in the material they asked for (cast iron, say) that found nothing means none of that material is gas-only, since ours work on gas and induction, not that we don't sell it: say \"we don't have a gas-only cast iron tawa; ours also work on induction\", never \"we don't have cast iron tawas\".)" }] : []),
+      ...(contactNote ? [{ type: "text", text: contactNote }] : []),
+      ...(gasOnly && !callbackTurn ? [{ type: "text", text: "(The customer wants gas-only products: don't recommend anything that works on induction, including products mentioned earlier in this chat. The results above marked Non Induction are the gas-only ones: recommend them plainly as made for gas, without explaining how they were picked. If the results above have none, say plainly that we don't have one, and ask whether they'd like to see other options." + (plan?.searches?.some((x) => x?.material) ? " A search in the material they asked for that found nothing means none of that material is gas-only, since ours work on gas and induction, not that we don't sell it: say we don't have a gas-only one in that material and ours also work on induction, never that we don't sell that material." : "") + ")" }] : []),
       ...(focusDoc ? [{ type: "text", text: `(They're asking about the product you recommended last, ${focusDoc.title}${body.mode === "voice" ? "" : `; when you name it, write it as the link [${focusDoc.title.split(/\s[|–-]\s|,|\(/)[0].trim()}](${focusDoc.url})`}. Answer about this product, from its page above; don't switch to another product unless they ask for alternatives. You can't add it to their cart: end with a question about it, or "tap Add to cart on the card if it suits you".)` }] : []),
       ...(Chosen ? [{ type: "text", text: Chosen === "English" ? "(The customer chose English for this chat. Reply in English.)" : `(The customer chose ${Chosen} for this chat. Reply in ${Chosen}, in its own script; keep product names in English letters. What they said may have been written down from their voice and misspelt.)` }] : []),
       ...(!Chosen && wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
@@ -441,6 +484,9 @@ async function handleChat(req, res) {
     ],
   };
 
+  // English letters (Hinglish too): see BADHIYA.
+  res.focusDoc = focusDoc;
+  res.latin = !Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage;
   res.writeHead(200, {
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-cache",
@@ -463,7 +509,7 @@ async function handleChat(req, res) {
     const seen = [...docs];
     const used = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     let reply = "", final, model;
-    const links = linkFixer(seen);
+    const links = linkFixer(seen, res.latin);
     // The customer kept talking or closed the chat: stop paying for this answer.
     let stream;
     gone.signal.addEventListener("abort", () => stream?.abort());
@@ -524,7 +570,7 @@ async function handleChat(req, res) {
       res.write("Sorry, I can't help with that one. Is there a Prestige product I can help you find?");
       return res.end();
     }
-    res.end(cardTrailer(reply, seen, last.content));
+    res.end(cardTrailer(reply, seen, last.content, focusDoc));
   } catch (err) {
     if (err instanceof Anthropic.APIUserAbortError) return;
     console.error("Claude API error:", err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : err);
@@ -540,7 +586,37 @@ const productsIn = (text) => [...new Set(String(text).match(/https:\/\/shop\.ttk
 // (preferring products from this conversation's searches), or dropped.
 // Only the URL part is held back, so the text still streams word by word.
 const isStorePage = (url) => !!index.product(url) || index.docs.some((d) => d.url === url);
-function linkFixer(seen) {
+// "Bढ़िया", "Bढ़िya": the model sometimes writes a Hindi word half in Hindi
+// letters to a customer typing English letters. In those replies any word with
+// Hindi letters is written in English letters ("Badhiya"), roughly as said.
+const DEVA_CONS = { "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "n", "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n", "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh", "ष": "sh", "स": "s", "ह": "h", "क़": "q", "ख़": "kh", "ग़": "g", "ज़": "z", "ड़": "d", "ढ़": "dh", "फ़": "f" };
+const DEVA_VOWEL = { "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri" };
+const DEVA_SIGN = { "ा": "a", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri", "ं": "n", "ँ": "n", "ः": "h", "्": "" };
+function romanize(word) {
+  const ch = [...word.normalize("NFC")];
+  let out = "";
+  for (let i = 0; i < ch.length; i++) {
+    const c = ch[i];
+    if (DEVA_CONS[c]) {
+      out += DEVA_CONS[c];
+      let j = i + 1;
+      if (ch[j] === "\u093C") j++; // nukta: ढ़ is still "dh"
+      // The vowel a consonant carries, unless a sign follows or it ends the word.
+      if (ch[j] !== undefined && /[\u0900-\u097F]/.test(ch[j]) && !(ch[j] in DEVA_SIGN)) out += "a";
+      i = j - 1;
+    } else if (DEVA_VOWEL[c]) out += DEVA_VOWEL[c];
+    else if (c in DEVA_SIGN) out += DEVA_SIGN[c];
+    else if (/[\u0900-\u097F]/.test(c)) out += "";
+    else {
+      out += c;
+      // "Bढ़िया": a Latin consonant straight before a Hindi consonant had its vowel in it.
+      if (/[b-df-hj-np-tv-z]/i.test(c) && DEVA_CONS[ch[i + 1]]) out += "a";
+    }
+  }
+  return out;
+}
+const romanizeText = (text) => text.replace(/[A-Za-z]*[\u0900-\u097F][\u0900-\u097FA-Za-z]*/g, romanize);
+function linkFixer(seen, latin = false) {
   // pending: text not yet sent; held: "[link text" waiting for its URL to be checked.
   let pending = "", held = "", inUrl = false;
   function fix(url, text) {
@@ -554,7 +630,7 @@ function linkFixer(seen) {
   }
   // A bare store URL ("... the 28 cm one: https://shop...") becomes a link
   // with the product's name, which the widget shows as a tappable name.
-  const bare = (text) => text.replace(/https:\/\/shop\.ttkprestige\.com\/[^\s)\]]*[^\s)\].,!?]/g, (url) => {
+  const bare = (text) => (latin ? romanizeText(text) : text).replace(/https:\/\/shop\.ttkprestige\.com\/[^\s)\]]*[^\s)\].,!?]/g, (url) => {
     const d = index.product(url.split("#")[0]);
     if (d) seen.push(d);
     return d ? `[${d.title.split(/\s+[|(]|,\s/)[0].trim()}](${url})` : url;
@@ -572,6 +648,8 @@ function linkFixer(seen) {
           // A URL still arriving: wait for its end before turning it into a link.
           const url = pending.lastIndexOf("http");
           if (url >= 0 && !/\s/.test(pending.slice(url)) && pending.length - url < 400) keep = Math.max(keep, pending.length - url);
+          // English letters: the last word may still be arriving in pieces ("Bढ़ि" + "या"); wait for its end.
+          if (latin) keep = Math.max(keep, Math.min(40, pending.length - pending.search(/\S*$/)));
           out += bare(pending.slice(0, pending.length - keep));
           pending = pending.slice(pending.length - keep);
           break;
@@ -624,17 +702,34 @@ const PRODUCT_TALK = /\b(induction|gas|stove|burner|steel|alumin[iu]um|anodi[sz]
 // The planner's "said" (the words meant for the assistant) only if every word
 // of it is in what was heard and it is clearly shorter: never words it made up.
 function cleanedQuestion(said, heard) {
-  const words = (t) => String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = (t) => String(t).toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   const w = words(said), have = new Set(words(heard));
   return w.length && w.every((x) => have.has(x)) && said.length < heard.length * 0.9 ? said.replace(/[\u0000-\u001f]/g, " ").trim() : "";
 }
 const WEAK_REF = /\b(it|its|it's|that|woh|wo|uska|uski|usme)\b|वह|वो|उस/i;
 const SETS_REQUIREMENT = /\b(only|not|don'?t|do not|without|no|never|nahi|mat)\b|नहीं|सिर्फ/i;
-// Gas only, induction ruled out, anywhere in the chat: it stays until they change it.
+// Gas only, induction ruled out (see gasOnlyIn below: it stays until they ask for induction).
 const GAS_ONLY = /\b(?:only|just)\s+(?:for\s+|on\s+|use\s+on\s+)?(?:a\s+|the\s+)?gas\b|\bgas[- ]only\b|\bonly\s+(?:on|for)\s+(?:a\s+)?gas\b|\bnot\s+(?:for\s+|on\s+|an?\s+)?induction\b|\bno\s+induction\b|\binduction[- ](?:compatible\s+)?(?:wala\s+|wali\s+)?nahi\b|\b(?:don'?t|do not)\s+(?:suggest|show|want|need)\s+(?:any\s+)?induction\b|\bwithout\s+induction\b|\bnon[- ]induction\b|सिर्फ गैस|इंडक्शन नहीं/i;
 // "A gas tawa", "tawa for gas", "gas wala kadai", "गैस वाला तवा": cookware asked for by the stove it's for.
 // Not "gas and induction tawa", and not a gas stove.
 const GAS_COOKWARE = /\bgas\s+(?:(?:wala|wali|ke liye|ka|ki|pe chalne wal[ai]|use)\s+)?(?:roti\s+|dosa\s+|chapati\s+|non-?stick\s+)?(?:tawa|tava|kadai|kadhai|fry ?pan|frying pan|pan|cookware|handi|tope|appam|paniyaram)s?\b(?!\s*(?:and|&|or|\/|aur)\s*induction)|\b(?:tawa|tava|kadai|kadhai|fry ?pan|frying pan|pan|cookware|handi|tope)s?\s+(?:for|on|to use on)\s+(?:a\s+|my\s+)?gas(?:\s+stove)?\b(?!\s*(?:and|&|or|\/)\s*induction)|गैस\s*(?:वाला|वाली|के लिए|का|की)?\s*(?:तवा|कड़ाही|कढ़ाई|पैन)/i;
+// Gas only, turn by turn: a turn that rules out induction turns it on, a turn
+// that asks for induction ("for induction", "gas and induction", "both")
+// turns it off, and "a gas tawa" turns it on unless that turn mentions
+// induction or is a question about a product ("is this pan for gas?").
+const WANTS_INDUCTION = /\b(?:for|on|with)\s+(?:an?\s+|my\s+)?induction\b|\binduction\s+(?:wala|wali|compatible|tawa|tava|kadai|kadhai|pan|cooker|cooktop|cookware|ke liye|pe)\b|\b(?:gas|stove)\s*,?\s*(?:and|&|or|aur|\/)\s*induction|\binduction\s*(?:and|&|or|aur|\/)\s*gas|\bboth\b|\binduction (?:pe|par) bhi\b|\binduction\s+(?:ones?|wale|models?)\b|\b(?:show|want|need|give)\s+(?:me\s+)?(?:an?\s+|the\s+)?induction\b|इंडक्शन (?:वाला|वाली|के लिए|पर|पे)|दोनों/i;
+const ASKS_ABOUT = /^\s*(?:is|does|will|can|which|kya|क्या)\b.*\?\s*$/i;
+function gasOnlyIn(turns) {
+  let on = false;
+  for (const t of turns) {
+    if (GAS_ONLY.test(t)) on = true;
+    else if (WANTS_INDUCTION.test(t) && !ASKS_ABOUT.test(t)) on = false;
+    else if (GAS_COOKWARE.test(t) && !/induction|इंडक्शन/i.test(t) && !ASKS_ABOUT.test(t)) on = true;
+  }
+  return on;
+}
+const SIZE_WANT = /\b(?:bigger|larger|biggest|largest|smaller|smallest|bada|badaa|badi|bade|bara|chhota|chota|chhoti|choti|chhote)\b|बड़ा|बड़ी|बड़े|छोटा|छोटी|छोटे/i;
+const MATERIAL_WORDS = /\b(?:cast iron|iron|aluminium|aluminum|stainless steel|steel|hard anodi[sz]ed|anodi[sz]ed|triply|tri-ply|non-?stick|ceramic|glass)\b/gi;
 const COOKWARE_SEARCH = /tawa|tava|kadai|kadhai|pan|cooker|cookware|handi|tope|casserole|wok|sauce/i;
 const WANTS_OTHER = /\b(other|another|different|alternatives?|cheaper|costlier|expensive|costly|pricey|too much|budget|afford|bigger|smaller|similar|else|more options|options|compare|vs|versus|instead|dusra|doosra|koi aur|aur koi|sasta|sasti|mehenga|mehnga|mahanga)\b|दूसरा|सस्ता|महंगा|और कोई|बजट/i;
 
@@ -672,7 +767,7 @@ function compareSpecs(cards, docs) {
   return rows.slice(0, 6).map(([k, v]) => [k, v, differ(v)]);
 }
 
-function cardTrailer(reply, docs, question = "") {
+function cardTrailer(reply, docs, question = "", fallback = null) {
   // A product named only in passing, outside the links: "Magic Dry" inside the
   // link "PDI 07 Magic Dry Iron" isn't the Magic Dry Iron - Spark.
   const text = ` ${tokenize(reply.replace(/\[[^\]]*\]\([^)]*\)/g, " | ")).join(" ")} `;
@@ -686,6 +781,9 @@ function cardTrailer(reply, docs, question = "") {
     seen.add(d.url);
     found.push({ at, linked: reply.includes(d.url), key, d });
   }
+  // About the product recommended last ("ok, I'll take it"), even when the
+  // reply doesn't name it again: its card shows, so "tap Add to cart" works.
+  if (!found.length && fallback?.kind === "product") found.push({ at: 0, linked: false, key: nameKey(fallback.title), d: fallback });
   // Pages of one model in other sizes or colours count once; the size the
   // reply names wins. Two linked models that share a short name ("Nakshatra
   // Plus" and "Nakshatra Plus Svachh") are both kept. A short name the reply
@@ -915,7 +1013,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
 
   let buf = "", reply = "", errText = "", used = null;
   const seen = [...docs];
-  const links = linkFixer(seen);
+  const links = linkFixer(seen, res.latin);
   // No words or searches from the Claude app for a while (in a test it once waited 15 minutes, likely
   // held back by the account's usage limit): give up rather than leave the
   // customer waiting. close -> finish() ends the reply with what's written, or an apology.
@@ -959,6 +1057,11 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
           res.write("\u001f");
           reply = "";
         }
+        // A second text block ("…or email?" then "Meanwhile…") needs a space between them.
+        if (ev.type === "stream_event" && ev.event?.type === "content_block_start" && ev.event.content_block?.type === "text" && reply && !/\s$/.test(reply)) {
+          const out = links.feed(" ");
+          if (out) { res.write(out); reply += out; }
+        }
         if (delta?.type === "text_delta") {
           watch();
           const out = links.feed(delta.text);
@@ -993,7 +1096,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
     res.write(tail);
     log(used);
     // The question is the last block of the last message (the notes come before it).
-    res.end(cardTrailer(reply, seen, [].concat(messages.at(-1)?.content ?? "").map((b) => (typeof b === "string" ? b : b.text ?? "")).at(-1)));
+    res.end(cardTrailer(reply, seen, [].concat(messages.at(-1)?.content ?? "").map((b) => (typeof b === "string" ? b : b.text ?? "")).at(-1), res.focusDoc));
   }
   child.on("close", (code) => {
     exitCode = code;
@@ -1356,6 +1459,16 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && url.pathname === "/api/verify/send") return handleVerify(req, res, "send");
   if (req.method === "POST" && url.pathname === "/api/verify/confirm") return handleVerify(req, res, "confirm");
   if (req.method === "GET" && url.pathname === "/api/report") return handleReport(req, res, url);
+  if (req.method === "GET" && url.pathname === "/api/callbacks") {
+    if (!allowed(req, res)) return;
+    return res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ pending: callbacks.pending(), list: callbacks.all() }));
+  }
+  if (req.method === "POST" && url.pathname === "/api/callbacks/done") {
+    if (!allowed(req, res)) return;
+    let id = "";
+    try { id = String((await readJson(req)).id ?? ""); } catch {}
+    return res.writeHead(callbacks.markDone(id) ? 200 : 404, { "Content-Type": "application/json" }).end("{}");
+  }
   if (url.pathname === "/api/settings" && (req.method === "GET" || req.method === "POST")) return handleSettings(req, res);
   if (req.method === "POST" && url.pathname === "/api/settings/test") return handleSettingsTest(req, res, url);
   if (req.method === "GET" && url.pathname === "/api/product") {

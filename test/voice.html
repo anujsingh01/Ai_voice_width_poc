@@ -909,12 +909,15 @@ var SCENARIOS = {
     var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
     return [ok && hint && JSON.stringify(T.asked()) === JSON.stringify(["show me a kadai"]), "asked " + JSON.stringify(T.asked()) + ", hint shown " + hint];
   } },
-  scribeStrayWord: { what: "A stray \"hmm\" that Scribe never turns into a turn is cleared from the box after a few seconds, nothing is asked, and the next question works", run: async function () {
+  scribeStrayWord: { what: "A stray word (\"अच्छा\") that Scribe never turns into a turn is cleared from the box after a few seconds, a \"हम्म\" is never shown, nothing is asked, and the next question works", run: async function () {
     await T.startVoice();
     await T.until(function () { return T.cloudListening(); }, 4000);
-    T.scribe.ws._msg({ message_type: "partial_transcript", text: "हम्म।" });
     var box = function () { return T.root().querySelector("textarea").value; };
-    var shown = box() === "हम्म।";
+    T.scribe.ws._msg({ message_type: "partial_transcript", text: "हम्म।" });
+    await T.sleep(300);
+    var hmmShown = box() !== "";
+    T.scribe.ws._msg({ message_type: "partial_transcript", text: "अच्छा।" });
+    var shown = !hmmShown && box() === "अच्छा।";
     var cleared = await T.until(function () { return box() === ""; }, 7000);
     await T.scribeSay("I need a kettle");
     var ok = await T.until(function () { return T.asked().length >= 1; }, 10000);
@@ -1120,6 +1123,64 @@ var SCENARIOS = {
     clearInterval(watch);
     var bubbles = [].slice.call(T.root().querySelectorAll(".m.user")).map(function (b) { return b.textContent; });
     return [ok && T.asked().length === 1 && fewest >= 1 && bubbles.length === 1 && /cooker for six people/.test(bubbles[0]), "asked " + JSON.stringify(T.asked()) + ", bubbles " + JSON.stringify(bubbles) + ", fewest on screen " + fewest];
+  } },
+  scribeTapAfterCutOff: { what: "Scribe: the customer carries on after the first half went off, then taps the mic to finish: both halves are asked as one question, in one bubble", run: async function () {
+    T.thinkMs = 4000; // the answer is slow to start, so carrying on cuts it off
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I want a cooker");
+    await T.until(function () { return T.calls.length >= 1; }, 6000);
+    var auto = T.scribe.autoCommit;
+    T.scribe.autoCommit = false;
+    await T.scribeSay("for six people");
+    await T.sleep(400);
+    T.root().querySelector(".mic").click();
+    T.scribe.autoCommit = auto;
+    var ok = await T.until(function () { return T.answers() >= 1 && T.asked().some(function (a) { return /cooker for six people/.test(a); }); }, 15000);
+    await T.sleep(500);
+    var bubbles = [].slice.call(T.root().querySelectorAll(".m.user")).map(function (b) { return b.textContent; });
+    return [ok && bubbles.length === 1 && /I want a cooker for six people/.test(bubbles[0]), "asked " + JSON.stringify(T.asked()) + ", bubbles " + JSON.stringify(bubbles) + " | " + T.log.slice(-12).join(" | ")];
+  } },
+  scribeStrayAfterCutOff: { what: "Scribe: a stray sound (\"uh okay\", \"हम्म\") just after a question went off cuts the answer, and nothing more comes: the question is still answered, not left hanging", run: async function () {
+    T.thinkMs = 4000;
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("my number is 9876543210");
+    await T.until(function () { return T.calls.length >= 1; }, 6000);
+    await T.sleep(600);
+    if (T.scribe.ws) T.scribe.ws._msg({ message_type: "partial_transcript", text: "uh okay" });
+    var ok = await T.until(function () { return T.answers() >= 1 && T.asked().length === 1; }, 20000);
+    var bubbles = [].slice.call(T.root().querySelectorAll(".m.user")).map(function (b) { return b.textContent; });
+    return [ok && bubbles.length === 1 && /9876543210/.test(T.asked()[0]) && T.root().querySelector(".bar textarea").value === "", "asked " + JSON.stringify(T.asked()) + ", bubbles " + JSON.stringify(bubbles) + ", answers " + T.answers() + " | " + T.log.slice(-6).join(" | ")];
+  } },
+  scribeFillerIgnored: { what: "Scribe writes \"हम्म।\" / \"Hmm.\" from room noise while listening: nothing shows in the box, nothing is sent, and the real question after it is asked", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    var seen = "", watch = setInterval(function () { var v = T.root().querySelector(".bar textarea").value; if (v) seen = v; }, 50);
+    T.scribe.ws._msg({ message_type: "partial_transcript", text: "हम्म।" });
+    await T.sleep(300);
+    T.scribe.ws._msg({ message_type: "committed_transcript", text: "Hmm." });
+    await T.sleep(1500);
+    clearInterval(watch);
+    var sent = T.calls.length;
+    await T.scribeSay("I need a cooker for four people");
+    var ok = await T.cloudBack(1, 15000);
+    return [ok && seen === "" && sent === 0 && JSON.stringify(T.asked()) === '["I need a cooker for four people"]', "box showed " + JSON.stringify(seen) + ", sent before the question " + sent + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeHiddenClearsBox: { what: "Words the mic was still writing in the box when the page goes to the background don't stay there", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    var auto = T.scribe.autoCommit;
+    T.scribe.autoCommit = false;
+    await T.scribeSay("I need a cooker for");
+    var before = T.root().querySelector(".bar textarea").value;
+    Object.defineProperty(document, "hidden", { configurable: true, get: function () { return true; } });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await T.sleep(300);
+    delete document.hidden;
+    T.scribe.autoCommit = auto;
+    var box = T.root().querySelector(".bar textarea").value;
+    return [before !== "" && box === "" && T.calls.length === 0, "box before " + JSON.stringify(before) + ", after " + JSON.stringify(box) + ", calls " + T.calls.length];
   } },
   scribeHelloNoCut: { what: "Scribe writes a lone \"Hello.\" while the answer plays (noise or the phone moving): the answer isn't cut and \"Hello.\" doesn't stay in the box", run: async function () {
     T.reply = function () { return "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees with 15% off. It works on gas and induction. It has a 5 year warranty and a spillage control lid. Do you cook on gas?"; };

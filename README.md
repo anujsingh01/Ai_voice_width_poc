@@ -83,6 +83,7 @@ Cart and checkout only work when the widget runs on the store itself (same site,
 - **iPhone: the mic is let go while it speaks.** While a page holds the mic, an iPhone plays every sound through the quiet call earpiece, whatever the volume. So on iPhone and iPad the widget releases the mic just before the voice plays (full loudspeaker volume, and its own voice can't be heard back as the customer) and takes it back when it starts listening; there the customer taps the mic to interrupt. A lone "Hello" written down while it speaks (noise, the phone moving) no longer cuts the answer, and words carried over from cutting in are cleared from the box if nothing more comes within 4 s.
 - **Leaving the page stops the mic.** When the page goes to the background (another app, the phone locked, another tab), the mic stops, the voice goes quiet and the mic stays off until it's tapped again; the answer still arrives on screen.
 - **Phones and the keyboard:** on a phone the panel takes the part of the screen the keyboard leaves free (`visualViewport`), so the box stays above the keyboard and the chat above it still scrolls; the box uses 16 px text so iPhones don't zoom in. New words scroll the chat only while the customer is at the bottom of it.
+- **Sounds with no words in them** ("Hmm.", "हम्म।", "Uh", and a lone "Hello." once the chat has begun) that Scribe writes down from noise are never shown in the box, never sent, and never cut into an answer. If something does cut in just after a question went off and nothing more comes, the question is asked as it was; it's never left without an answer.
 - **Only what was heard:** when the customer cuts in, the assistant remembers only the part of the answer they heard (finished sentences, plus about 2.5 words a second of the one playing), marked as interrupted, so the next answer doesn't assume the rest.
 - **Timing and failures on /report.html:** each voice turn reports how long the customer waited from their last word (as Scribe heard it) to the first sound, how long it took to notice they'd stopped, and whether they cut in. Turns that went wrong (asked again, "no, I said…", an error, a wait over 4 s, cut in within 3 s, Scribe not used) are listed with their words, kept 30 days in `data/failures/` with numbers and e-mails removed. `FAILURE_TEXT=off` keeps only the flags. In a browser, `localStorage["prestige-debug"]="1"` shows the listening state as `prestigeDebug()`.
 - **Mic button:** starts a hands-free conversation. It listens, sends what you said, reads the answer aloud, then listens again. Tap it again to stop.
@@ -178,6 +179,14 @@ Stops one person from running up the bill with an endless chat (`server/verify.j
 | Test locally | `WHATSAPP_DEV=on` prints codes to the server console instead of sending them. |
 
 The nightly warm-up and `npm run quality`, run on the server itself, are not counted.
+
+## "Someone will get back to you" (call-back requests)
+
+When the store's information doesn't answer a question (a spec the page doesn't give, new launches, when something is back in stock, bulk or corporate orders, a problem with an order), the assistant says plainly that it doesn't have that detail, gives what it can, and offers a call back: "I'll ask someone from our team to get back to you on this. Could you share your phone number or email?" (by voice it asks for a number). It never says it searched or couldn't find a page.
+
+The reply is caught by rules (`server/callbacks.js`), not left to the model: a 10-digit Indian mobile (with or without +91 / 0), a landline with its STD code, or an email, typed or spoken ("nine eight seven…", "नौ आठ सात…", Devanagari digits, "anu dot k at gmail dot com"). A whole number or email is always saved; part of a number heard after the offer is asked for again ("only 7 digits came through"), and at a voice pause it keeps listening for the rest. The answer then reads the number back (digit by digit by voice) and says the team will get back to them, without promising a time.
+
+Requests are kept in `data/callbacks.json` (the data volume in Docker, not in git) with the conversation that led to them, and listed at the top of `/report.html` ("Customers waiting for a call back") with tap-to-call and mailto links and a Done button. Done requests are deleted after 30 days. Someone has to check that list: nothing is emailed or messaged to the team yet.
 
 ## Pilot report and spending guard
 
