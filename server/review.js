@@ -190,7 +190,8 @@ export class Review {
     const allowed = new Set(this.policyAmounts());
     const own = products.flatMap(prices);
     for (const a of own) { allowed.add(a); for (const b of own) { if (a > b) allowed.add(a - b); allowed.add(a + b); } }
-    for (const m of messages.filter((x) => x.role === "user").map((x) => String(x.content)).join(" ").matchAll(/(\d[\d,]{2,})/g)) allowed.add(Number(m[1].replace(/,/g, "")));
+    // Amounts the customer said ("5000 se 10000 tak"), this question included.
+    for (const m of [...messages.filter((x) => x.role === "user").map((x) => String(x.content)), String(e.q ?? e.asked ?? "")].join(" ").matchAll(/(\d[\d,]{2,})/g)) allowed.add(Number(m[1].replace(/,/g, "")));
     // Earlier answers' products too ("₹300 cheaper than the one before").
     for (const m of messages.filter((x) => x.role === "assistant").map((x) => String(x.content)).join(" ").matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)) {
       const d = this.index.product(m[1].split("#")[0]);
@@ -238,11 +239,11 @@ export class Review {
     const e = this.queue.shift();
     try {
       const docs = [...new Set([...[...e.reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0]), ...e.cards, e.page].filter(Boolean))]
-        .map((u) => this.index.product(String(u).split(/[?#]/)[0])).filter(Boolean).slice(0, 4);
+        .map((u) => this.index.product(String(u).split(/[?#]/)[0])).filter(Boolean).slice(0, 8); // a list shows up to 8
       const r = await this.grade({
         chat: [...e.prev, { role: "user", text: e.q }].map((m) => `${m.role === "user" ? "Customer" : "Assistant"}: ${m.text}`).join("\n"),
         reply: e.reply, mode: e.mode,
-        facts: docs.map((d) => formatDoc(d, { warranty: true }).slice(0, 1800)).join("\n\n") || "(no product page was used)",
+        facts: docs.map((d) => formatDoc(d, { warranty: true }).slice(0, docs.length > 4 ? 1100 : 1800)).join("\n\n") || "(no product page was used)",
       });
       if (r) {
         this.gradedToday.n++;

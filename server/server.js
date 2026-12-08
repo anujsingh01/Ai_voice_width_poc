@@ -380,12 +380,16 @@ async function handleChat(req, res) {
   // says whether it was meant for the assistant, instead of a shortcut.
   const longTalk = body.mode === "voice" && asked.split(/\s+/).filter(Boolean).length > 14 && !PRODUCT_TALK.test(asked);
   const focused = typeof body.focus === "string" && refersBack && !longTalk ? index.product(body.focus.split(/[?#]/)[0]) : null;
-  const focusDoc = focused?.kind === "product" && (!named || `${focused.title} ${focused.category}`.toLowerCase().includes(named.label.split(" ").at(-1))) ? focused : null;
+  // The list just shown (the widget sends its links) and a question about it.
+  const shownDocs = Array.isArray(body.shown) && REFINE_Q.test(asked) && !callbackTurn ? body.shown.slice(0, LIST_MAX).map((u) => typeof u === "string" && index.product(u.split(/[?#]/)[0])).filter((d) => d?.kind === "product") : [];
+  const refining = shownDocs.length >= 2;
+  const wantsList = (LIST_Q.test(asked) || refining) && !callbackTurn;
+  const focusDoc = !wantsList && focused?.kind === "product" && (!named || `${focused.title} ${focused.category}`.toLowerCase().includes(named.label.split(" ").at(-1))) ? focused : null;
   const userText = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
   const gasOnly = gasOnlyIn(messages.filter((m) => m.role === "user").map((m) => String(m.content)));
-  const fast = callbackTurn || focusDoc || gasOnly || longTalk || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  const fast = callbackTurn || focusDoc || gasOnly || longTalk || wantsList || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
   info.callback = callbackTurn;
-  const plan = callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
+  const plan = callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : refining ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   info.stage = plan?.stage;
   // Voice turns sent at a pause: first say whether the customer has finished.
@@ -464,6 +468,22 @@ async function handleChat(req, res) {
       limit: 8,
     });
   }
+  // A list: more results per search, and "this price range" is about the price
+  // of the product shown last (±25%), unless they gave numbers.
+  let listRange = null;
+  if (wantsList && plan && !plan.focus && !plan.contact && plan.searches.length) {
+    // Relevance order (the cards are sorted by price anyway), unless they asked for the cheapest:
+    // sorted by price, 10 results would all sit at the bottom of the range.
+    for (const x of plan.searches) if (x) { x.list = true; if (/^price_/.test(x.sort ?? "") && !/cheap|sast|सस्त|budget|kam|कम|costl|mehng|mahang|महंग|expensive/i.test(asked)) delete x.sort; }
+    // The planner can't see the price shown, so its guess gives way to ±25% around it.
+    const around = THIS_RANGE.test(asked) && !/\d/.test(asked) && typeof body.focus === "string" ? index.product(body.focus.split(/[?#]/)[0]) : null;
+    if (around?.price) {
+      listRange = [Math.floor((around.price * 0.75) / 100) * 100, Math.ceil((around.price * 1.25) / 100) * 100];
+      for (const x of plan.searches) if (x) Object.assign(x, { min_price: listRange[0], max_price: listRange[1] });
+    }
+  }
+  const ranged = plan?.searches?.find((x) => x?.min_price || x?.max_price);
+  const listOf = refining ? { only: true } : wantsList ? { min: ranged?.min_price || 0, max: ranged?.max_price || 0 } : null;
   if (plan) {
     found = runPlan(index, plan, last.content);
     if (process.env.DEBUG) console.log(`plan (${plan.fast ? "fast lane, " : ""}${Date.now() - started} ms): ${JSON.stringify(plan)}`);
@@ -477,6 +497,7 @@ async function handleChat(req, res) {
     found = guess.map((d) => formatDoc(d, wantsDetail(last.content))).join("\n\n---\n\n");
   }
   if (focusDoc) found = `THE PRODUCT THEY MEAN (the one you recommended last):\n${formatDoc(focusDoc, { care: true, warranty: true, size: true })}`;
+  if (refining) found = `THE PRODUCTS YOU JUST SHOWED THEM (they're asking about these; answer only from them):\n\n${shownDocs.map((d) => formatDoc(d)).join("\n\n---\n\n")}`;
   // Gas only, in a material where nothing is gas-only: say what's true ("we
   // sell cast iron tawas; none is gas-only"), so the reply never claims we
   // don't sell that material.
@@ -490,6 +511,13 @@ async function handleChat(req, res) {
     }
   }
   const docs = productsIn(found);
+  // What the list's cards will show (cardTrailer), so the reply gives the right count and prices.
+  const listView = listOf && !listOf.only ? (() => {
+    const kind = docs.find((d) => d.kind === "product")?.category, models = new Map();
+    for (const d of docs) if (d.kind === "product" && d.inStock && d.category === kind && (!listOf.min || d.price >= listOf.min) && (!listOf.max || d.price <= listOf.max) && !models.has(modelKey(d.title))) models.set(modelKey(d.title), d.price);
+    const prices = [...models.values()].slice(0, LIST_MAX);
+    return { n: prices.length, lo: Math.min(...prices), hi: Math.max(...prices) };
+  })() : null;
 
   // The fast lane's own reply (fastreply.js): written from sentence patterns
   // and the store's data in milliseconds, no AI. null: the AI answers below.
@@ -553,12 +581,14 @@ async function handleChat(req, res) {
       ...(!Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage ? [{ type: "text", text: "(The customer wrote in English letters. Reply only in English letters, Hinglish included; no Devanagari or other scripts.)" }] : []),
       ...(!Chosen && spoken ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
+      ...(refining ? [{ type: "text", text: `(They're narrowing down the ${shownDocs.length} products you just showed. Answer from those only, never another product. A product fits only if its page above says so: a page that doesn't say (for example "Base: not stated") doesn't count as fitting; say you can't confirm that one. Say how many fit and name exactly that many, every one that fits${body.mode === "voice" ? "" : ", each on its own line as [name](url) – ₹price and the fact that makes it fit"}; their cards show under your reply. If none fits, say so plainly and ask if they'd like to see others. Then the one you'd pick and why${body.mode === "voice" ? ", in at most three short sentences in all" : ""}.)` }] : wantsList ? [{ type: "text", text: `(They asked to see several products together${listRange ? `, in the price range of the one shown before: ₹${listRange[0].toLocaleString("en-IN")} to ₹${listRange[1].toLocaleString("en-IN")}` : ""}. This overrides "one product": ${listView?.n ? `the cards under your reply show ${listView.n} in-stock matches from the results, ₹${listView.lo.toLocaleString("en-IN")} to ₹${listView.hi.toLocaleString("en-IN")}, sorted by price, each with its picture, price and Add to cart (say ${listView.n}, not another number)` : "nothing in the results fits what they asked"}. ${body.mode === "voice" ? "Don't read them out: in two short sentences say how many you're showing and the price range they cover, name the one you'd pick and why, and ask if they want to narrow it down (size, price, use)." : "Write one short line before the list, then each product on its own line: [name](url) – ₹price (discount), and one key fact (size, wattage, jars). Then the one you'd pick and why, and a question to narrow it down (size, price, use)."} If no product fits the range they asked for, say so plainly and show the nearest ones instead.)` }] : []),
       { type: "text", text: last.content },
     ],
   };
 
   // English letters (Hinglish too): see BADHIYA.
   res.focusDoc = focusDoc;
+  res.wantsList = listOf;
   res.latin = !Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage;
   res.writeHead(200, {
     "Content-Type": "text/plain; charset=utf-8",
@@ -643,7 +673,7 @@ async function handleChat(req, res) {
       res.write("Sorry, I can't help with that one. Is there a Prestige product I can help you find?");
       return res.end();
     }
-    res.end(cardTrailer(reply, seen, last.content, focusDoc));
+    res.end(cardTrailer(reply, seen, last.content, focusDoc, res.wantsList));
   } catch (err) {
     if (err instanceof Anthropic.APIUserAbortError) return;
     console.error("Claude API error:", err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : err);
@@ -763,6 +793,9 @@ function linkFixer(seen, latin = false) {
 const BRAND = new Set(["prestige", "judge", "by", "the", "ttk"]);
 const nameKey = (title) => tokenize(title).filter((t) => !BRAND.has(t)).slice(0, 2).join(" ");
 // The model without its size or colour: "Nakshatra Plus Aluminium Pressure Cooker, 5 Litres" and "..., 3 Litres" match.
+// The model's own name, as people say it: "Stack O Mix", "Nakshatra Plus" (before "Mixer Grinder", "with"...).
+const GENERIC = /^(mixer|grinder|juicer|blender|hand|gas|stove|table|burners?|pressure|cooker|kadai|kadhai|tawa|pan|induction|cooktop|kettle|electric|with|and|for|of|the|jars?|stainless|steel|aluminium|hard|anodised|glass|top|glasstop|toughened|outer|inner|lid|svachh|base|mix|mixe|piece|set)$/;
+const shortModel = (title) => { const t = modelKey(title).split(" "), out = []; for (const w of t) { if (GENERIC.test(w) && out.length) break; if (!GENERIC.test(w)) out.push(w); } return out.join(" "); };
 const modelKey = (title) => tokenize(title.replace(/\([^)]*\)/g, " ")).filter((t) => !BRAND.has(t) && !/^\d/.test(t) && !/^(l|ltr|litres?|liters?|ml|cm|mm|w|watts?)$/.test(t)).join(" ");
 // A message about the product already on the table: "this", "it", "its",
 // "the one you suggested", "yeh", "iska", "इसका"; and one asking for something
@@ -816,6 +849,14 @@ function scriptOf(text) {
 
 // A question that weighs products against each other, in English, Hinglish
 // or the eight Indian languages.
+// "Show me several / a catalogue / everything between 3,000 and 6,000": a list
+// of products, not one recommendation.
+const LIST_Q = /\b(catalog(ue)?|list|multiple|several|all (the |your )?(options|models|products)|sab(hi|ke)? (options|products|models)|(sab|sabhi|saare|sare) (\S+ ){0,2}(dikhao|dikhaiye|dikha do)|kai (options|products|models)|range (mein|me|ke beech|ke andar)|between\s*(rs\.?|₹)?\s*\d[\d,]*\s*(and|to|-)\s*(rs\.?|₹)?\s*\d)|कैटलॉग|लिस्ट|मल्टीपल|(सभी|सारे|सब)\s*(\S+\s*){0,2}दिखा|कई (ऑप्शन|प्रोडक्ट|मॉडल)|रेंज (में|के बीच)|(\d[\d,]*)\s*(से|और)\s*(\d[\d,]*)\s*(तक|के बीच)|(\d[\d,]*)\s*(se|aur)\s*(\d[\d,]*)\s*(tak|ke beech)/i;
+// "This price range" with no numbers: around the price of the product shown last.
+const THIS_RANGE = /\b(this|is|isi|iss|same|similar)\s+(price\s*)?range\b|(इस|इसी)\s*(price|प्राइस)?\s*(range|रेंज)/i;
+const LIST_MAX = 8;
+// "Which of these have 3 jars?", "only the steel ones", "inmein se sasta": about the list just shown.
+const REFINE_Q = /\b(of these|of them|among (these|them)|from (these|this list|the list)|only the ones|just the ones|which ones|in ?mein se|in ?me se|un ?mein se|un ?me se|inme se|inmein)\b|इनमें से|इन में से|इनमे से|उनमें से|उन में से|इनमें|इन्हीं में/i;
 const COMPARE_Q = /\b(vs\.?|versus|compare|comparison|difference|differ|better|which (one|is|should)|kaun ?sa|kaunsa|ya phir|farak|fark|antar|behtar)\b|फ़र्क|फर्क|अंतर|तुलना|बेहतर|फरक|পার্থক্য|তুলনা|வித்தியாசம்|ஒப்பீடு|తేడా|పోలిక|ફરક|તફાવત|ವ್ಯತ್ಯಾಸ|വ്യത്യാസം/i;
 // The sentence where the reply recommends one ("I'd go with ...").
 const RECOMMENDS = /\b(i'?d (go|pick|choose|recommend|suggest|say)|my pick|i recommend|i suggest|i'?d lean|go (for|with) the|better (choice|pick|option|fit|for you|bet)|best (for you|choice|bet|fit|pick)|(solid|good|great|safe|smart|right|ideal)(,? [\w-]+){0,2} (choice|pick|option|bet|fit)|le lijiye|lijiye|behtar rahega|sahi rahega|best rahega)\b/i;
@@ -840,7 +881,7 @@ function compareSpecs(cards, docs) {
   return rows.slice(0, 6).map(([k, v]) => [k, v, differ(v)]);
 }
 
-function cardTrailer(reply, docs, question = "", fallback = null) {
+function cardTrailer(reply, docs, question = "", fallback = null, list = false) {
   // A product named only in passing, outside the links: "Magic Dry" inside the
   // link "PDI 07 Magic Dry Iron" isn't the Magic Dry Iron - Spark.
   const text = ` ${tokenize(reply.replace(/\[[^\]]*\]\([^)]*\)/g, " | ")).join(" ")} `;
@@ -870,7 +911,30 @@ function cardTrailer(reply, docs, question = "", fallback = null) {
     const k = f.linked ? `${f.key}|${modelKey(f.d.title)}` : f.key;
     if (!byKey.has(k) || better(f, byKey.get(k))) byKey.set(k, f);
   }
-  const kept = [...byKey.values()].sort((a, b) => a.at - b.at).slice(0, 3);
+  let kept = [...byKey.values()].sort((a, b) => a.at - b.at).slice(0, list ? LIST_MAX : 3);
+  // A list: the reply names a few; the rest of the in-stock results of the
+  // same kind, in the price range asked, fill the cards, one per model, cheapest first.
+  if (list) {
+    const models = new Set(list.only ? [] : kept.map((f) => modelKey(f.d.title)));
+    if (list.only) models.add("*"); // narrowing the list shown: only the ones the reply names
+    const kind = kept[0]?.d.category;
+    const inRange = (d) => (!list.min || d.price >= list.min) && (!list.max || d.price <= list.max);
+    // Narrowing down: the shown products the reply names by their model name too
+    // (a spoken reply has no links: "Stack-O-Mix and Nakshatra Plus").
+    if (list.only) for (const d of docs) {
+      if (kept.length >= LIST_MAX) break;
+      const m = d.kind === "product" && shortModel(d.title);
+      if (!m || kept.some((f) => f.d === d || modelKey(f.d.title) === modelKey(d.title)) || !text.includes(` ${m} `)) continue;
+      kept.push({ at: Infinity, linked: false, key: nameKey(d.title), d });
+    }
+    for (const d of list.only ? [] : docs) {
+      if (kept.length >= LIST_MAX) break;
+      if (d.kind !== "product" || !d.inStock || models.has(modelKey(d.title)) || (kind && d.category !== kind) || !inRange(d)) continue;
+      models.add(modelKey(d.title));
+      kept.push({ at: Infinity, linked: false, key: nameKey(d.title), d });
+    }
+    kept = kept.sort((a, b) => (a.d.price ?? 0) - (b.d.price ?? 0));
+  }
   const cards = kept
     .map(({ d }) => {
       // Sizes (or colours) the card can switch between and add to the cart.
@@ -891,7 +955,7 @@ function cardTrailer(reply, docs, question = "", fallback = null) {
     });
   // Weighing two or three products: mark the one the reply recommends and add
   // a side-by-side table (the widget shows it under the cards).
-  if (cards.length >= 2) {
+  if (cards.length >= 2 && cards.length <= 3) {
     const said = reply.split(/(?<=[.!?।])\s+/).find((t) => RECOMMENDS.test(t));
     const inSaid = said && ` ${tokenize(said).join(" ")} `;
     // The one product that sentence names, by link first: a short name
@@ -1207,7 +1271,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
     res.write(tail);
     log(used);
     // The question is the last block of the last message (the notes come before it).
-    res.end(cardTrailer(reply, seen, [].concat(messages.at(-1)?.content ?? "").map((b) => (typeof b === "string" ? b : b.text ?? "")).at(-1), res.focusDoc));
+    res.end(cardTrailer(reply, seen, [].concat(messages.at(-1)?.content ?? "").map((b) => (typeof b === "string" ? b : b.text ?? "")).at(-1), res.focusDoc, res.wantsList));
   }
   child.on("close", (code) => {
     exitCode = code;

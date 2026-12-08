@@ -46,7 +46,7 @@
   if (/^phone/.test(scenario) && scenario !== "phoneReal") localStorage.setItem("prestige-listen", "whisper");
   // ios*: an iPhone browser on a server without Whisper (as live): Safari's own recognizer listens.
   if (/^ios/.test(scenario)) Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
-  if (scenario === "scribeIphone") Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
+  if (/^scribeIphone/.test(scenario)) Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
   if (scenario === "phoneReal") Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
   // Whisper and phone scenarios: a pretend recorder (the widget's audio capture) and a pretend /api/stt.
   // T.level is how loud the microphone is: a quiet room, or someone talking.
@@ -407,7 +407,7 @@ var SCENARIOS = {
     await T.sleep(6000);
     return [ok && T.asked().length === 1, "asked " + JSON.stringify(T.asked()) + ", status " + JSON.stringify(T.status())];
   } },
-  pauseTapInterrupt: { what: "Store default: \"Speaking… tap the mic to interrupt\"; a tap stops the voice and listens; the next question is asked", run: async function () {
+  pauseTapInterrupt: { what: "Store default: \"Speaking… tap here to interrupt\"; a tap stops the voice and listens; the next question is asked", run: async function () {
     T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees. It works on gas and induction. It has a 5 year warranty. Do you cook on gas?"; };
     await T.startVoice();
     await T.say("I need a cooker for four people");
@@ -417,7 +417,7 @@ var SCENARIOS = {
     await T.until(function () { return T.listening(); }, 5000);
     await T.say("show me the steel one");
     var ok = await T.until(function () { return T.asked().some(function (a) { return /steel/.test(a); }); }, 10000);
-    return [ok && /tap the mic/.test(shown) && T.synth.cancels >= 1, "status while speaking " + JSON.stringify(shown) + ", asked " + JSON.stringify(T.asked())];
+    return [ok && /tap here/.test(shown) && T.synth.cancels >= 1, "status while speaking " + JSON.stringify(shown) + ", asked " + JSON.stringify(T.asked())];
   } },
   pauseQuickAnswer: { what: "Store default: a one-word answer after the reply (\"gas\") is heard once the mic is back", run: async function () {
     await T.startVoice();
@@ -1209,19 +1209,88 @@ var SCENARIOS = {
     delete document.hidden;
     return [!live && T.calls.length === 0, "mic lit " + live + ", calls " + T.calls.length];
   } },
-  scribeIphone: { what: "iPhone: the mic is let go while the answer plays (an iPhone plays through the quiet earpiece while a page holds the mic) and taken back to listen; the next question still works", run: async function () {
+  scribeStopWord: { what: "Scribe: \"बंद करो\" while it speaks: the voice stops, nothing is asked, and the next question works", run: async function () {
+    T.reply = function (q) { return /warranty/.test(q) ? "It has a 5 year warranty." : "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees with 15% off. It works on gas and induction. It has a 5 year warranty and a spillage control lid. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.until(function () { return T.synth.speaking; }, 10000);
+    await T.sleep(1200);
+    await T.scribeSay("बंद करो", "hin");
+    var stopped = await T.until(function () { return T.synth.cancels >= 1 && T.cloudListening(); }, 8000);
+    await T.sleep(800);
+    var askedAfterStop = T.asked().length;
+    await T.scribeSay("what is the warranty");
+    var ok = await T.cloudBack(2, 15000);
+    return [stopped && askedAfterStop === 1 && ok && T.asked()[1] === "what is the warranty", "stopped " + stopped + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeStopNewQuestion: { what: "Scribe: \"रुको, मुझे सबसे महंगे Mixer Grinder के बारे में बताओ\" while it speaks: the voice stops and that is the next question", run: async function () {
+    T.reply = function (q) { return /महंगे/.test(q) ? "सबसे महंगा Prestige Iris Plus 1000 वाट 7,999 रुपये का है।" : "Prestige Deluxe LS 750 वाट मिक्सर ग्राइंडर 4,990 रुपये का है, 30 प्रतिशत छूट के साथ। इसमें तीन जार हैं और 5 साल की वारंटी है। आपके घर में कितने लोग हैं?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("मुझे Mixer Grinder के बारे में बताओ", "hin");
+    await T.until(function () { return T.synth.speaking; }, 10000);
+    await T.sleep(1500);
+    await T.scribeSay("रुको, मुझे सबसे महंगे Mixer Grinder के बारे में बताओ", "hin");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
+    await T.cloudBack(2, 15000);
+    return [ok && T.synth.cancels >= 1 && /सबसे महंगे/.test(T.asked()[1] || ""), "asked " + JSON.stringify(T.asked()) + ", voice stopped " + T.synth.cancels];
+  } },
+  scribeUnfinished: { what: "Scribe ends the turn on \"...कुकर चाहिए और\" (unfinished): it waits, and the rest said 2.5 s later is the same question", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("मुझे 5 लीटर का कुकर चाहिए और", "hin");
+    await T.sleep(2500);
+    var sentEarly = T.calls.length;
+    await T.scribeSay("उसके फीचर्स भी बताइए", "hin");
+    var ok = await T.cloudBack(1, 15000);
+    return [ok && sentEarly === 0 && T.asked().length === 1 && /चाहिए और उसके फीचर्स/.test(T.asked()[0]), "sent before the rest " + sentEarly + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeIphoneCarryOn: { what: "iPhone: the customer pauses 2 s after a whole sentence and carries on: the voice hasn't started yet, and both parts are one question", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    var spokeEarly = false;
+    await T.scribeSay("मुझे 5 लीटर के कुकर के बारे में बताइए", "hin");
+    var watch = setInterval(function () { if (T.synth.speaking) spokeEarly = true; }, 50);
+    await T.sleep(2000);
+    clearInterval(watch);
+    await T.scribeSay("थोड़ा उसके फीचर्स भी बताइए", "hin");
+    var ok = await T.until(function () { return T.answers() >= 1 && T.asked().some(function (a) { return /बताइए थोड़ा उसके फीचर्स/.test(a); }); }, 15000);
+    await T.cloudBack(1, 20000);
+    var bubbles = [].slice.call(T.root().querySelectorAll(".m.user")).map(function (b) { return b.textContent; });
+    return [ok && !spokeEarly && T.asked().length === 1 && bubbles.length === 1, "spoke before they carried on " + spokeEarly + ", asked " + JSON.stringify(T.asked()) + ", bubbles " + bubbles.length];
+  } },
+  scribeHoldToTalk: { what: "Holding the mic: a 3 s pause doesn't send; letting go sends everything as one question", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    var mic = T.root().querySelector(".mic");
+    mic.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await T.sleep(600);
+    var held = /let go/.test(T.status());
+    await T.scribeSay("I need a cooker");
+    await T.sleep(3500);
+    var sentEarly = T.calls.length;
+    await T.scribeSay("for six people");
+    mic.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    mic.click(); // the click that follows letting go must not turn the mic off
+    var ok = await T.cloudBack(1, 15000);
+    return [held && sentEarly === 0 && ok && T.asked().length === 1 && /I need a cooker for six people/.test(T.asked()[0]), "held " + held + ", sent before letting go " + sentEarly + ", asked " + JSON.stringify(T.asked())];
+  } },
+  scribeIphone: { what: "iPhone: the voice starts about 3 s after the last word, the mic is let go while the answer plays (an iPhone plays through the quiet earpiece while a page holds the mic) and taken back to listen; the next question still works", run: async function () {
     await T.startVoice();
     await T.until(function () { return T.cloudListening(); }, 4000);
     var opened = T.gum;
     await T.scribeSay("I need a cooker for four people");
-    await T.until(function () { return T.synth.speaking || T.answers() >= 1; }, 10000);
+    var saidAt = Date.now();
+    await T.until(function () { return T.synth.speaking; }, 10000);
+    var waited = Date.now() - saidAt; // the voice waits ~3 s after the last word, so they can carry on
     await T.sleep(300);
     var letGo = T.micStops;
     var ok1 = await T.cloudBack(1, 20000);
     var reopened = T.gum;
     await T.scribeSay("what is the warranty");
     var ok2 = await T.cloudBack(2, 20000);
-    return [opened >= 1 && letGo >= 1 && reopened > opened && ok1 && ok2 && T.asked().length === 2, "opened " + opened + ", let go while speaking " + letGo + ", opened again " + reopened + ", asked " + JSON.stringify(T.asked())];
+    return [opened >= 1 && letGo >= 1 && reopened > opened && ok1 && ok2 && T.asked().length === 2 && waited >= 2500, "opened " + opened + ", let go while speaking " + letGo + ", opened again " + reopened + ", voice began " + waited + " ms after the words, asked " + JSON.stringify(T.asked())];
   } },
   threeTurns: { what: "Three questions in a row, each answered and read out", run: async function () {
     await T.startVoice();
