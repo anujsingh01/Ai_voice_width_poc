@@ -186,7 +186,15 @@ function searchProducts(index, input) {
       // found wherever the website files it; its categories aren't always right.
       const words = tokenize(query).filter((t) => t !== "prestige");
       const namedInFull = (d) => words.length >= 4 && words.every((t) => tokenize(d.title).includes(t));
+      const before = found;
       found = found.filter((d) => inCategory(d, want) || namedInFull(d));
+      // A sub-category that misses ("Toasters > Griller" for a pop-up toaster,
+      // filed under "Toasters > Sandwich Maker"): the rest of its parent group
+      // follows, so the customer isn't told the store has only one.
+      const parent = want.includes(">") ? want.slice(0, want.lastIndexOf(">")).trim() : "";
+      if (parent.includes(">") && found.filter(buyable).length < limit) {
+        found = found.concat(before.filter((d) => !found.includes(d) && inCategory(d, parent)));
+      }
       // Named products follow the category too: "iron" in Irons isn't a cast iron kadai.
       named = named.filter((d) => inCategory(d, want) || namedInFull(d));
     }

@@ -41,6 +41,8 @@ export const tokenize = (s) =>
   String(s)
     .toLowerCase()
     .replace(/non[\s-]stick/g, "nonstick")
+    // "Pop-up", "pop up" and "Popup" are the same toaster word.
+    .replace(/\bpop[\s-]?up\b/g, "popup")
     .replace(/(\d)\s*(l|ltr|litre|liter|litres|liters)\b/g, "$1l")
     // "750 Watt", "750-watt" and "750W" are one search word, as are "24 cm" and "24cm".
     .replace(/(\d)\s*-?\s*(w|watt|watts)\b/g, "$1w")

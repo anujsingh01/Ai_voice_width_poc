@@ -46,6 +46,7 @@
   if (/^phone/.test(scenario) && scenario !== "phoneReal") localStorage.setItem("prestige-listen", "whisper");
   // ios*: an iPhone browser on a server without Whisper (as live): Safari's own recognizer listens.
   if (/^ios/.test(scenario)) Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
+  if (scenario === "scribeIphone") Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
   if (scenario === "phoneReal") Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", configurable: true });
   // Whisper and phone scenarios: a pretend recorder (the widget's audio capture) and a pretend /api/stt.
   // T.level is how loud the microphone is: a quiet room, or someone talking.
@@ -53,7 +54,9 @@
   if (/^(whisper|phone|scribe)/.test(scenario)) {
     if (!/^scribe/.test(scenario)) { T.stt = true; T.sttMs = 800; T.sttCalls = 0; }
     if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
-    navigator.mediaDevices.getUserMedia = function () { return Promise.resolve({ getTracks: function () { return [{ stop: function () {} }]; } }); };
+    // Counts: how often the mic was opened and let go (an iPhone lets go of it while the voice plays).
+    T.gum = 0; T.micStops = 0;
+    navigator.mediaDevices.getUserMedia = function () { T.gum++; return Promise.resolve({ getTracks: function () { return [{ stop: function () { T.micStops++; } }]; } }); };
     var FakeAC = function () { this.sampleRate = 16000; this.destination = {}; };
     FakeAC.prototype.createMediaStreamSource = function () { return { connect: function () {}, disconnect: function () {} }; };
     FakeAC.prototype.createScriptProcessor = function () {
@@ -952,7 +955,11 @@ var SCENARIOS = {
     var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
     var a = T.history().filter(function (m) { return m.role === "assistant"; })[0] || {};
     var heardOnly = /heard only this much/.test(a.content || "") && (a.content || "").length < 150;
-    return [ok && T.asked()[1] === "actually show me the steel one" && T.synth.cancels >= 1 && heardOnly, "asked " + JSON.stringify(T.asked()) + ", voice stopped " + T.synth.cancels + ", remembered " + JSON.stringify((a.content || "").slice(0, 160))];
+    // The note is for the assistant: the chat, drawn again, shows the answer, not the note.
+    await T.cloudBack(2, 15000);
+    T.root().querySelector(".launcher").click(); T.root().querySelector(".launcher").click();
+    var noteShown = [].slice.call(T.root().querySelectorAll(".m.bot")).some(function (b) { return /interrupted me/.test(b.textContent); });
+    return [ok && T.asked()[1] === "actually show me the steel one" && T.synth.cancels >= 1 && heardOnly && !noteShown, "asked " + JSON.stringify(T.asked()) + ", voice stopped " + T.synth.cancels + ", remembered " + JSON.stringify((a.content || "").slice(0, 160)) + ", note on screen " + noteShown];
   } },
   scribeEchoNoBarge: { what: "Scribe: the answer's own sound gets past echo cancellation and is written down: it doesn't stop the answer or become a question", run: async function () {
     T.scribeEcho = 0.03;
@@ -1105,10 +1112,55 @@ var SCENARIOS = {
     await T.until(function () { return T.cloudListening(); }, 4000);
     await T.scribeSay("I want a cooker");
     await T.until(function () { return T.calls.length >= 1; }, 6000);
+    // Their words never vanish from the screen while the two halves are joined.
+    var fewest = 9, watch = setInterval(function () { fewest = Math.min(fewest, T.root().querySelectorAll(".m.user").length); }, 50);
     await T.scribeSay("for six people");
     var ok = await T.until(function () { return T.asked().some(function (a) { return /cooker for six people/.test(a); }); }, 14000);
     await T.cloudBack(1, 15000);
-    return [ok && T.asked().length === 1, "asked " + JSON.stringify(T.asked())];
+    clearInterval(watch);
+    var bubbles = [].slice.call(T.root().querySelectorAll(".m.user")).map(function (b) { return b.textContent; });
+    return [ok && T.asked().length === 1 && fewest >= 1 && bubbles.length === 1 && /cooker for six people/.test(bubbles[0]), "asked " + JSON.stringify(T.asked()) + ", bubbles " + JSON.stringify(bubbles) + ", fewest on screen " + fewest];
+  } },
+  scribeHelloNoCut: { what: "Scribe writes a lone \"Hello.\" while the answer plays (noise or the phone moving): the answer isn't cut and \"Hello.\" doesn't stay in the box", run: async function () {
+    T.reply = function () { return "For four people a 5 litre is right. The Nakshatra Plus is 2,100 rupees with 15% off. It works on gas and induction. It has a 5 year warranty and a spillage control lid. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("I need a cooker for four people");
+    await T.until(function () { return T.synth.speaking; }, 10000);
+    await T.sleep(800);
+    if (T.scribe.ws) T.scribe.ws._msg({ message_type: "partial_transcript", text: "Hello." });
+    await T.sleep(600);
+    var cut = T.synth.cancels;
+    await T.cloudBack(1, 20000);
+    await T.sleep(4500);
+    var box = T.root().querySelector(".bar textarea").value;
+    return [cut === 0 && T.asked().length === 1 && box === "", "voice stopped " + cut + ", asked " + JSON.stringify(T.asked()) + ", box " + JSON.stringify(box)];
+  } },
+  scribeHiddenStopsMic: { what: "The page goes to the background (another app, phone locked): the mic stops, nothing more is heard or sent, and the mic stays off", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    Object.defineProperty(document, "hidden", { configurable: true, get: function () { return true; } });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await T.sleep(300);
+    var live = !!T.root().querySelector(".mic.live");
+    await T.scribeSay("I need a cooker for four people");
+    await T.sleep(2500);
+    delete document.hidden;
+    return [!live && T.calls.length === 0, "mic lit " + live + ", calls " + T.calls.length];
+  } },
+  scribeIphone: { what: "iPhone: the mic is let go while the answer plays (an iPhone plays through the quiet earpiece while a page holds the mic) and taken back to listen; the next question still works", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    var opened = T.gum;
+    await T.scribeSay("I need a cooker for four people");
+    await T.until(function () { return T.synth.speaking || T.answers() >= 1; }, 10000);
+    await T.sleep(300);
+    var letGo = T.micStops;
+    var ok1 = await T.cloudBack(1, 20000);
+    var reopened = T.gum;
+    await T.scribeSay("what is the warranty");
+    var ok2 = await T.cloudBack(2, 20000);
+    return [opened >= 1 && letGo >= 1 && reopened > opened && ok1 && ok2 && T.asked().length === 2, "opened " + opened + ", let go while speaking " + letGo + ", opened again " + reopened + ", asked " + JSON.stringify(T.asked())];
   } },
   threeTurns: { what: "Three questions in a row, each answered and read out", run: async function () {
     await T.startVoice();

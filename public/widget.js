@@ -207,7 +207,7 @@
     "button.go{border:0;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;margin-top:auto}button.go:disabled{opacity:.5;cursor:default}" +
     ".card .go{margin-top:auto}.card .more{margin:-4px 10px 8px;font-size:11.5px;color:#777;text-align:center}" +
     "@media (prefers-reduced-motion:reduce){.ck *{animation:none!important}}" +
-    "@media (max-width:480px){.panel,.panel.big{right:0;bottom:0;width:100vw;max-width:100vw;height:100%;max-height:100%;border-radius:0}.launcher{right:16px;bottom:16px}.nudge{right:16px;bottom:86px}.launcher.open{display:none}.expand{display:none}.panel.big .pv{position:absolute;flex:none;border:0}}" +
+    "@media (max-width:480px){.panel,.panel.big{right:0;bottom:0;width:100vw;max-width:100vw;height:100%;max-height:100%;border-radius:0}.bar textarea{font-size:16px}.msgs{overscroll-behavior:contain}.launcher{right:16px;bottom:16px}.nudge{right:16px;bottom:86px}.launcher.open{display:none}.expand{display:none}.panel.big .pv{position:absolute;flex:none;border:0}}" +
     "</style>" +
     '<div class="nudge" role="button" tabindex="0"><span class="nt"><b>Welcome back!</b>Want to pick up our chat where we left off?</span>' +
     '<button class="x" aria-label="Dismiss">' + icon("close") + "</button></div>" +
@@ -416,12 +416,20 @@
     return out.join("");
   }
 
+  // New words scroll the chat only while the customer is at the bottom of it:
+  // someone scrolled up to read an earlier answer stays where they are.
+  var pinned = true;
+  msgsEl.addEventListener("scroll", function () { pinned = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 60; }, { passive: true });
+  function follow(force) {
+    if (force) pinned = true;
+    if (pinned) msgsEl.scrollTop = msgsEl.scrollHeight;
+  }
   function bubble(role, text) {
     var el = document.createElement("div");
     el.className = "m " + (role === "user" ? "user" : "bot");
     el.innerHTML = role === "user" ? esc(text) : md(text);
     msgsEl.appendChild(el);
-    msgsEl.scrollTop = msgsEl.scrollHeight;
+    follow(role === "user");
     return el;
   }
 
@@ -480,7 +488,7 @@
       var img = card.querySelector("img");
       if (img) {
         img.onerror = function () { img.remove(); };
-        img.onload = function () { msgsEl.scrollTop = msgsEl.scrollHeight; };
+        img.onload = function () { follow(); };
       }
       row.appendChild(card);
     });
@@ -501,7 +509,7 @@
       }).join("") + "</table>";
       msgsEl.appendChild(t);
     }
-    msgsEl.scrollTop = msgsEl.scrollHeight;
+    follow();
   }
 
   // ---------- side view: product, cart and checkout, all inside the chat ----------
@@ -872,11 +880,12 @@
         line.textContent = "New conversation";
         msgsEl.appendChild(line);
       }
-      bubble(m.role, m.content);
+      bubble(m.role, m.shown || m.content);
       cards(m.cards);
     });
     renderChips();
     welcomeBack();
+    follow(true);
   }
 
   function setChips(list) {
@@ -1250,6 +1259,7 @@
   }
 
   function speak(text, onDone) {
+    micAway();
     text = speakable(text);
     // No browser voice for this language on this device: the server's voice reads it.
     var server = !!serverTts && (useServerVoice() || (canSpeak && scriptLang(text) && !voiceFor(text)));
@@ -1324,7 +1334,7 @@
   // word like "wait" / "ruko"). Then the voice stops at once, the rest of the
   // reply is dropped, and their words, first ones included, become the next
   // question once they pause.
-  var STOP_WORDS = /\b(stop|wait|hold on|one (sec|second|minute)|excuse me|sorry|no no|ruko|ruk|ruko na|bas|suno|suniye|sunie|ek (minute|second)|arre|nahi nahi|hello)\b|रुको|रुकिए|बस|सुनो|सुनिए/i;
+  var STOP_WORDS = /\b(stop|wait|hold on|one (sec|second|minute)|excuse me|sorry|no no|ruko|ruk|ruko na|bas|suno|suniye|sunie|ek (minute|second)|arre|nahi nahi)\b|रुको|रुकिए|बस|सुनो|सुनिए/i;
   // The same word however the recognizer or the reply writes it ("5 L" / "5 litre", "Rs" / "rupees").
   var SAME = { l: "litre", liter: "litre", liters: "litre", litres: "litre", ltr: "litre", rs: "rupees", rupee: "rupees", percent: "%", w: "watt", watts: "watt" };
   // The reply writes "4"; the recognizer often writes "four". Same word for the echo check.
@@ -1579,7 +1589,8 @@
       var src = ctx.createMediaStreamSource(stream);
       src.connect(node);
       node.connect(ctx.destination); // silent, but the node only runs when connected
-      r.stream = stream; r.node = node;
+      r.stream = stream; r.node = node; r.src = src;
+      if (r.away) { r.away = false; micAway(); }
     }).catch(function () {
       if (recorder !== r) return;
       recorder = null;
@@ -1591,7 +1602,33 @@
     var r = recorder;
     recorder = null;
     if (!r) return;
-    try { if (r.node) r.node.disconnect(); if (r.stream) r.stream.getTracks().forEach(function (k) { k.stop(); }); if (r.ctx) r.ctx.close(); } catch (e) {}
+    try { if (r.node) r.node.disconnect(); } catch (e) {}
+    try { if (r.stream) r.stream.getTracks().forEach(function (k) { k.stop(); }); } catch (e) {}
+    try { if (r.ctx) r.ctx.close(); } catch (e) {}
+  }
+  // While a page holds the mic, an iPhone plays every sound through the quiet
+  // call earpiece, whatever the volume. So on an iPhone the mic is let go
+  // while the assistant speaks (full loudspeaker volume, and its voice can't
+  // come back as the customer's) and taken back when it stops.
+  function micAway() {
+    var r = recorder;
+    if (!IOS || !r || r.away) return;
+    r.away = true;
+    if (!r.stream) return; // still starting: let go as soon as it has started
+    try { if (r.src) r.src.disconnect(); r.stream.getTracks().forEach(function (k) { k.stop(); }); } catch (e) {}
+    r.stream = null; r.src = null;
+  }
+  function micBack() {
+    var r = recorder;
+    if (!r || !r.away) return;
+    r.away = false;
+    if (r.ctx && r.ctx.resume) r.ctx.resume();
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: !useCloud(), channelCount: 1 } }).then(function (stream) {
+      if (recorder !== r || r.away) { stream.getTracks().forEach(function (k) { k.stop(); }); return; }
+      var src = r.ctx.createMediaStreamSource(stream);
+      src.connect(r.node);
+      r.stream = stream; r.src = src;
+    }).catch(function () {});
   }
   // The audio from `from` (a performance.now() time) until now, as 16 kHz WAV, or null.
   function clipSince(from) {
@@ -2010,7 +2047,10 @@
   // "ruko") count as the customer. Then the voice stops, the assistant keeps
   // only what was heard, and their words become the next question.
   var cloudWatch = null, cloudKeepGate = false, cloudPrefix = "";
-  function cloudBargeOn() { return cfg.cloudTalkOver && useCloud(); }
+  // The first half of a question they carried on from: its bubble stays and becomes the whole question.
+  var carried = null;
+  // Not on iPhones: there the mic is let go while the assistant speaks (micAway), so they tap to interrupt.
+  function cloudBargeOn() { return cfg.cloudTalkOver && useCloud() && !IOS; }
   function stopCloudWatch(keepSending) {
     var w = cloudWatch;
     cloudWatch = null;
@@ -2169,6 +2209,9 @@
       setVoiceMode(false);
       setStatus("The mic went to sleep after a quiet minute. Tap it to talk again.");
     }, 60000);
+    // Words carried over from cutting into the answer: if nothing more comes,
+    // they don't stay in the box as if the customer had typed them.
+    if (input.value) turn.safety = setTimeout(function () { if (!turn.done && !turn.partial) input.value = ""; }, 4000);
     openCloud().then(function (c) {
       if (turn.done) return;
       turn.c = c;
@@ -2228,6 +2271,7 @@
   }
 
   function listen(tries) {
+    micBack();
     if (useCloud()) return listenCloud(tries);
     if (phoneMode()) return listenPhone();
     if (!canListen || !voiceMode) return;
@@ -2371,11 +2415,47 @@
       if (!busy) setMood("");
       closeCloud();
       if (listening) listening.cancel();
+      // Half a question that will now never be finished: it wasn't asked.
+      if (carried) { carried.el.remove(); carried = null; cloudPrefix = ""; }
       if (recognition) { recognition.onend = recognition.onresult = null; try { recognition.abort(); } catch (e) {} recognition = null; }
       stopBarge();
       setStatus("");
     }
   }
+
+  // Phones: the panel fills the part of the screen the keyboard leaves free,
+  // so the box stays above the keyboard and the chat above it still scrolls.
+  // (On a phone the page itself doesn't shrink when the keyboard opens.)
+  function fitScreen() {
+    var vv = window.visualViewport;
+    if (!vv || window.innerWidth > 480 || !panel.classList.contains("open")) { panel.style.height = panel.style.top = panel.style.bottom = ""; return; }
+    panel.style.top = vv.offsetTop + "px";
+    panel.style.bottom = "auto";
+    panel.style.height = vv.height + "px";
+    if (pinned) msgsEl.scrollTop = msgsEl.scrollHeight;
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", fitScreen);
+    window.visualViewport.addEventListener("scroll", fitScreen);
+  }
+  window.addEventListener("orientationchange", function () { setTimeout(fitScreen, 300); });
+
+  // Leaving the page (another app, the phone locked, another tab): the mic
+  // stops and the voice goes quiet. The answer still arrives on screen, and
+  // the mic stays off until they tap it again.
+  function goneAway() {
+    var was = voiceMode;
+    if (!was && !playing && !current) return;
+    stopCloudWatch();
+    if (current && current.mute) current.mute();
+    stopSpeaking();
+    if (was) {
+      setVoiceMode(false);
+      setStatus("Mic off while you were away. Tap the mic to talk again.");
+    }
+  }
+  document.addEventListener("visibilitychange", function () { if (document.hidden) goneAway(); });
+  window.addEventListener("pagehide", goneAway);
 
   // ---------- WhatsApp number check ----------
   // A number, then the 6-digit code sent to it on WhatsApp; done() once confirmed.
@@ -2406,7 +2486,7 @@
       }
       btn.onclick = go;
       inp.onkeydown = function (e) { if (e.key === "Enter") go(); };
-      msgsEl.scrollTop = msgsEl.scrollHeight;
+      follow();
       inp.focus();
     }
     function codeStep(err) {
@@ -2429,7 +2509,7 @@
       inp.oninput = function () { if (/^\d{6}$/.test(inp.value.trim())) go(); };
       inp.onkeydown = function (e) { if (e.key === "Enter") go(); };
       box.querySelector(".lnk").onclick = function () { numberStep(); };
-      msgsEl.scrollTop = msgsEl.scrollHeight;
+      follow();
       inp.focus();
     }
     numberStep();
@@ -2452,7 +2532,12 @@
     history.push({ role: "user", content: text });
     save();
     if (resumed) renderAll();
-    var userEl = resumed ? [].slice.call(msgsEl.querySelectorAll(".m.user")).pop() : bubble("user", text);
+    var userEl;
+    if (resumed) userEl = [].slice.call(msgsEl.querySelectorAll(".m.user")).pop();
+    else if (carried && carried.el.parentNode && text.indexOf(carried.text) === 0) { userEl = carried.el; userEl.innerHTML = esc(text); follow(true); }
+    else userEl = bubble("user", text);
+    if (carried && carried.el !== userEl) carried.el.remove();
+    carried = null;
 
     var el = bubble("assistant", "");
     el.innerHTML = '<span class="thinking">' + cooker("think") + "</span>";
@@ -2463,6 +2548,8 @@
     // The reply text, then optionally \u001e + JSON product cards at the very end.
     var raw = "", full = "", found = null, gated = false, failed = false, goAhead = mode !== "voice", notForMe = false, ackWaiting = false, turnLevel = mode === "voice" ? pendingLevel : 0, spokenUpTo = 0, spokenBefore = "", streamDone = false, stopped = false, joined = false, sentAt = Date.now();
     var aborter = ready ? ready.aborter : window.AbortController ? new AbortController() : null;
+    // Nothing back at all after 40 s: stop waiting rather than sit on "Thinking…".
+    var timedOut = false, slowT = setTimeout(function () { if (!full && !stopped && aborter) { timedOut = true; aborter.abort(); } }, 40000);
     // Timing for the pilot report (voice turns): when the customer's last word
     // was heard (Scribe tells us; otherwise unknown), when the question went
     // off, when the first sound came back, and whether they cut in.
@@ -2497,7 +2584,7 @@
         // Already fully received and only being read out: the assistant
         // remembers only what the customer heard, so it doesn't assume the rest.
         var h = history[history.length - 1];
-        if (streamDone && h && h.role === "assistant") { h.content = heardNote(me.heard()); save(); }
+        if (streamDone && h && h.role === "assistant") { if (!h.shown) h.shown = h.content + " …"; h.content = heardNote(me.heard()); save(); }
         if (!cutOff) report("interrupted");
       },
       mute: function () { shouldSpeak = false; if (streamDone && current === me) current = null; },
@@ -2613,7 +2700,7 @@
       if (full) { confirmed(); clearTimeout(ackTimer); stopHolds(); }
       el.innerHTML = md(full);
       if (full && mood !== "talk" && mood !== "sync") setMood("talk");
-      msgsEl.scrollTop = msgsEl.scrollHeight;
+      follow();
       speakReady(false);
     }
     try {
@@ -2642,10 +2729,11 @@
       }
     } catch (e) {
       // Cancelled because the customer carried on talking: stop quietly, it's not an error.
-      if (e && e.name === "AbortError") stopped = true;
-      else if (!stopped) { full = "Sorry, I couldn't connect. Please check your internet and try again."; failed = true; }
+      if (e && e.name === "AbortError" && !timedOut) stopped = true;
+      else if (!stopped) { full = timedOut ? "Sorry, I couldn't connect. That took too long, please ask me again." : "Sorry, I couldn't connect. Please check your internet and try again."; failed = true; }
     }
 
+    clearTimeout(slowT);
     if (notForMe) {
       // Not the customer: take the words back, answer nothing, keep listening.
       // They can still send them with "That was me".
@@ -2689,7 +2777,10 @@
       // start of the reply; the whole sentence is sent once they finish.
       reported = true; // half a question: the whole one is timed when it's sent
       el.remove();
-      userEl.remove();
+      // Their words stay on screen (not vanish and come back): the whole
+      // sentence replaces them when it's sent.
+      if (carried && carried.el !== userEl) carried.el.remove();
+      carried = { el: userEl, text: text };
       if (history.length && history[history.length - 1].role === "user") history.pop();
       save();
       busy = false;
@@ -2703,7 +2794,7 @@
       el.innerHTML = md(full) + (full ? " …" : "");
       if (!full) el.remove();
       else {
-        history.push({ role: "assistant", content: heardNote(me.heard()) });
+        history.push({ role: "assistant", content: heardNote(me.heard()), shown: full + " …" });
         save();
       }
       report("interrupted");
@@ -2744,7 +2835,7 @@
     el.innerHTML = md(full);
     cards(found);
     if (found && found.length && mode !== "voice" && !failed) scheduleNudge(found[0]);
-    msgsEl.scrollTop = msgsEl.scrollHeight;
+    follow();
     // An error message isn't part of the conversation: it's shown, not
     // spoken (the mic would hear it) and not sent back to the assistant.
     if (failed) {
@@ -2778,6 +2869,7 @@
     launcher.innerHTML = open ? icon("close") : cooker();
     launcher.classList.toggle("open", open);
     ui.open = open; ui.resume = false; saveUi();
+    fitScreen();
     nudge.classList.remove("on");
     // Opening the chat is a tap: let the page play sound now, not in the mic
     // tap, where on an iPhone it can stop the recognizer from starting.
