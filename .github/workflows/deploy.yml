@@ -4,7 +4,7 @@ name: Deploy
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "**.pdf", "data/raw/**"]
+    paths-ignore: ["**.md", "**.pdf", "data/raw/**", ".github/workflows/logs.yml", ".github/logs-*"]
   workflow_dispatch:
 
 concurrency: deploy-azure

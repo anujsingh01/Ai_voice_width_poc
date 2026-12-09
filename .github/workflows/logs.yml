@@ -18,7 +18,7 @@ on:
     inputs:
       days:
         description: "Days of reports to read"
-        default: "1"
+        default: "7"
   push:
     branches: [main]
     paths: [".github/workflows/logs.yml", ".github/logs-public.pem", ".github/logs-remote.sh"]
@@ -36,12 +36,12 @@ jobs:
           sparse-checkout: .github
       - name: Read the live logs on the VM and lock the summary
         env:
-          DAYS: ${{ inputs.days || '1' }}
+          DAYS: ${{ inputs.days || '7' }}
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
         run: |
-          case "$DAYS" in ''|*[!0-9]*) DAYS=1 ;; esac
+          case "$DAYS" in ''|*[!0-9]*) DAYS=7 ;; esac
           install -d -m 700 ~/.ssh && install -m 600 /dev/null ~/.ssh/vm && printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/vm
           PUB=$(base64 -w0 .github/logs-public.pem)
           OUT=$(ssh -i ~/.ssh/vm -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$VM_USER@$VM_HOST" "DAYS=$DAYS PUB=$PUB bash -s" < .github/logs-remote.sh)

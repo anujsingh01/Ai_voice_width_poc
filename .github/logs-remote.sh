@@ -2,7 +2,7 @@
 # Runs on the Azure VM for .github/workflows/logs.yml: builds the live log
 # summary, locks it with the public key in $PUB (base64 PEM) and prints only
 # the locked text. DAYS: how many days of reports.
-case "$DAYS" in ''|*[!0-9]*) DAYS=1 ;; esac
+case "$DAYS" in ''|*[!0-9]*) DAYS=7 ;; esac
 C=ai-width-chat
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 scrub() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/<email>/g; s/(\+?[0-9][0-9 -]{6,}[0-9])/<number>/g' | cut -c1-240; }
