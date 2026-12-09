@@ -1,0 +1,79 @@
+name: Live log check
+
+# Reads the live server's logs and reports on the Azure VM itself and prints a
+# summary: totals, what went wrong (by kind and device) and error lines.
+# This repository is public, so its Actions logs are too: customer words,
+# phone numbers and e-mails are never printed (quoted text, long numbers and
+# addresses are removed). No password is typed or printed anywhere: the
+# report is read inside the container, which already has it in /app/.env.
+# Run it from Actions -> Live log check -> Run workflow. Container logs only
+# go back to the last deploy; the reports go back as many days as asked.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days of reports to read"
+        default: "1"
+  push:
+    branches: [main]
+    paths: [".github/workflows/logs.yml"]
+
+# After any deploy that is running, so it reads the new container.
+concurrency: deploy-azure
+
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    environment: azure-vm
+    steps:
+      - name: Read the live logs on the VM
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          DAYS: ${{ inputs.days || '1' }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          envs: DAYS
+          script: |
+            case "$DAYS" in ''|*[!0-9]*) DAYS=1 ;; esac
+            C=ai-width-chat
+            scrub() { sed -E 's/"[^"]*"/"…"/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/<email>/g; s/(\+?[0-9][0-9 -]{6,}[0-9])/<number>/g' | cut -c1-200; }
+            echo "== Container"
+            docker ps -a --filter name=$C --format '{{.Status}} (started {{.RunningFor}})'
+            echo "restarts after a crash: $(docker inspect -f '{{.RestartCount}}' $C)"
+            echo "health: $(docker exec $C node -e "fetch('http://127.0.0.1:3030/api/health').then(r=>r.text()).then(console.log)")"
+            L=$(mktemp)
+            docker logs $C > "$L" 2>&1
+            echo
+            echo "== Container log since the last deploy: $(wc -l < "$L") lines"
+            echo "answers planned: $(grep -c '^plan (' "$L")"
+            echo
+            echo "== Errors and warnings (same line counted, customer text removed)"
+            grep -iE 'error|fail|warn|exception|refused|timed? ?out|denied|quota|limit|ECONN|EAI_|status (4|5)[0-9]{2}| (429|5[0-9]{2})\b' "$L" \
+              | grep -vE '^(plan|ready answer) ' | scrub | sort | uniq -c | sort -rn | head -40
+            rm -f "$L"
+            echo
+            echo "== Reports for the last $DAYS day(s) (from the data volume, so older than the deploy too)"
+            docker exec -e DAYS="$DAYS" $C node --env-file-if-exists=/app/.env -e '
+              const h = { authorization: "Bearer " + (process.env.REPORT_TOKEN || "") };
+              const get = (p) => fetch("http://127.0.0.1:3030" + p, { headers: h }).then((r) => r.ok ? r.json() : Promise.reject(new Error(p + " " + r.status)));
+              const clean = (s) => String(s || "").replace(/"[^"]*"/g, "\"…\"").replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi, "<email>").replace(/\+?\d[\d -]{6,}\d/g, "<number>").slice(0, 120);
+              const d = process.env.DAYS;
+              (async () => {
+                const r = await get("/api/report?days=" + d), t = r.totals || {}, v = r.voice || {};
+                console.log("visitors", t.visitors, "| chatted", t.chatted, "| messages", t.messages, "| added to cart", t.carts);
+                console.log("AI cost in these days $" + t.cost, "| this month $" + t.monthToDateSpend, "of $" + r.budget);
+                console.log("voice turns", v.turns, "| wait after last word: median", v.medianWaitSec, "s, slowest 10%", v.p90WaitSec, "s | cut in", Math.round((v.cutInShare || 0) * 100) + "%", "| room talk ignored", v.ignored);
+                console.log("voice flags", JSON.stringify(v.flags || {}), "| listening by", JSON.stringify(v.byStt || {}));
+                const a = await get("/api/answers?days=" + d);
+                console.log("answers", JSON.stringify(a.summary));
+                console.log("answer problems by kind", JSON.stringify(a.problems));
+                const by = {};
+                for (const p of a.phone || []) { const k = p.what + " | " + p.device + " | " + clean(p.detail); by[k] = (by[k] || 0) + 1; }
+                console.log("problems in shoppers\x27 browsers:", (a.phone || []).length);
+                Object.entries(by).sort((x, y) => y[1] - x[1]).slice(0, 30).forEach(([k, n]) => console.log("  " + n + "x " + k));
+                const cb = await get("/api/callbacks");
+                console.log("call-back requests waiting:", cb.pending, "(names and numbers are on /report.html)");
+              })().catch((e) => console.log("report not readable: " + e.message));
+            '
