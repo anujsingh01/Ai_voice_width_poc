@@ -216,7 +216,7 @@ The widget counts, with a random id per browser and no personal data:
 - visitors who opened it
 - visitors who chatted
 
-The server logs every reply's model, tokens and cost to `data/usage/`. `/report.html` turns that into the real chat share, replies per chat, cost per chat and a monthly forecast, next to the figures the cost plan assumed. It needs the `REPORT_TOKEN` password when opened from anywhere but the server. Without the password: GitHub → Actions → **Live log check** → Run workflow reads the logs and reports on the VM itself and prints totals, problems by kind and device, and error lines, with customer words, numbers and e-mails removed (this repository's Actions logs are public).
+The server logs every reply's model, tokens and cost to `data/usage/`. `/report.html` turns that into the real chat share, replies per chat, cost per chat and a monthly forecast, next to the figures the cost plan assumed. It needs the `REPORT_TOKEN` password when opened from anywhere but the server. Without the password: the **Live log check** workflow (`.github/workflows/logs.yml`) runs every hour on the VM, reads the container log and these reports there, and locks the summary with `.github/logs-public.pem` before anything leaves the server; the run's summary page shows only the locked text. `node deploy/read-logs.mjs` opens the newest one with the private key, kept off GitHub in `~/.config/prestige-logs/logs_key.pem` on the computer that reads it. Phone numbers and e-mails are removed even before it's locked.
 
 **Spending guard:**
 - When Sonnet has used `SONNET_BUDGET_USD` (default $500) in a month, Haiku answers everything until the 1st, so the chat keeps working.
