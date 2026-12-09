@@ -49,4 +49,9 @@ jobs:
           BLOB=$(printf '%s\n' "$OUT" | grep -o 'PRESTIGE-LOGS:[A-Za-z0-9+/=:]*:END' | tail -1)
           if [ -z "$BLOB" ]; then echo "No locked summary came back from the VM"; exit 1; fi
           { echo "### Locked live log summary"; echo "Open it with \`node deploy/read-logs.mjs\` on the computer that has the key."; echo; echo '```'; printf '%s\n' "$BLOB" | fold -w 120; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # Annotations can be read without signing in to GitHub (job logs and
+          # summaries can't), so the locked text also goes out as numbered notes.
+          N=$(( (${#BLOB} + 2999) / 3000 ))
+          if [ "$N" -gt 10 ]; then echo "::warning::Locked summary too long for notes ($N pieces)"; fi
+          for i in $(seq 1 $(( N < 10 ? N : 10 ))); do echo "::notice title=prestige-logs $i/$N::${BLOB:$(( (i - 1) * 3000 )):3000}"; done
           echo "Locked summary added to the run page."

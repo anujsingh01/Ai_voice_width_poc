@@ -53,6 +53,6 @@ scrub() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/<email>/g; s/(\+
 } > "$W/report.txt" 2>&1
 echo "$PUB" | base64 -d > "$W/pub.pem"
 K=$(openssl rand -hex 32)
-openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass "pass:$K" -in "$W/report.txt" -out "$W/report.enc"
+gzip -9 -c "$W/report.txt" | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass "pass:$K" -out "$W/report.enc"
 printf %s "$K" | openssl pkeyutl -encrypt -pubin -inkey "$W/pub.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out "$W/key.enc"
 echo "PRESTIGE-LOGS:$(base64 -w0 "$W/key.enc"):$(base64 -w0 "$W/report.enc"):END"
