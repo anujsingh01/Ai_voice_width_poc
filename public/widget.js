@@ -207,12 +207,13 @@
     "button.go{border:0;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;margin-top:auto}button.go:disabled{opacity:.5;cursor:default}" +
     ".card .go{margin-top:auto}.card .more{margin:-4px 10px 8px;font-size:11.5px;color:#777;text-align:center}" +
     "@media (prefers-reduced-motion:reduce){.ck *{animation:none!important}}" +
-    "@media (max-width:480px){.panel,.panel.big{right:0;bottom:0;width:100vw;max-width:100vw;height:100%;max-height:100%;border-radius:0}.bar textarea{font-size:16px}.msgs{overscroll-behavior:contain}.launcher{right:16px;bottom:16px}.nudge{right:16px;bottom:86px}.launcher.open{display:none}.expand{display:none}.panel.big .pv{position:absolute;flex:none;border:0}}" +
+    ".cover{display:none}" +
+    "@media (max-width:480px){.cover.on{display:block;position:fixed;left:0;right:0;top:-100vh;bottom:-100vh;background:#fff;z-index:2147483646}.panel,.panel.big{right:0;bottom:0;width:100vw;max-width:100vw;height:100%;max-height:100%;border-radius:0}.bar textarea{font-size:16px}.msgs{overscroll-behavior:contain}.launcher{right:16px;bottom:16px}.nudge{right:16px;bottom:86px}.launcher.open{display:none}.expand{display:none}.panel.big .pv{position:absolute;flex:none;border:0}}" +
     "</style>" +
     '<div class="nudge" role="button" tabindex="0"><span class="nt"><b>Welcome back!</b>Want to pick up our chat where we left off?</span>' +
     '<button class="x" aria-label="Dismiss">' + icon("close") + "</button></div>" +
     '<button class="launcher" aria-label="Open chat">' + cooker() + "</button>" +
-    '<div class="panel" role="dialog" aria-label="' + esc(cfg.title) + '">' +
+    '<div class="cover"></div><div class="panel" role="dialog" aria-label="' + esc(cfg.title) + '">' +
     '<div class="head"><div class="avatar">' + cooker() + '</div><div class="who"><b>' + esc(cfg.title) + '</b><span><select class="lang" aria-label="Language" title="The language you speak">' + LANGS.map(function (l) { return '<option value="' + l.code + '">' + l.label + "</option>"; }).join("") + "</select></span></div>" +
     (canSpeak ? '<button class="icon speaker off" title="Read replies aloud" aria-label="Read replies aloud">' + icon("speaker") + "</button>" : "") +
     (onStore ? '<button class="icon cartbtn" title="Your cart" aria-label="Your cart">' + icon("cart") + '<span class="count" style="display:none">0</span></button>' : "") +
@@ -236,7 +237,7 @@
     '</div><div class="toast" role="status"></div></div></div>';
 
   var $ = function (s) { return root.querySelector(s); };
-  var launcher = $(".launcher"), panel = $(".panel"), msgsEl = $(".msgs"), chipsEl = $(".chips");
+  var launcher = $(".launcher"), cover = $(".cover"), panel = $(".panel"), msgsEl = $(".msgs"), chipsEl = $(".chips");
   var form = $(".bar"), input = $(".bar textarea"), sendBtn = $(".send"), micBtn = $(".mic");
   // Fit the box to its text (up to 7 lines, then a scrollbar inside), whether
   // the customer typed it or the mic wrote it there.
@@ -717,7 +718,7 @@
     $(".ask").onclick = function () {
       if (!panel.classList.contains("big")) closeProduct();
       input.value = "Tell me more about the " + shortName(p.title) + (chosen ? " (" + chosen.label + ")" : "") + ". ";
-      sendBtn.disabled = busy;
+      sendBtn.disabled = busy && !current;
       input.focus();
     };
     if (addBtn) addBtn.onclick = function () {
@@ -2656,18 +2657,34 @@
   // Phones: the panel fills the part of the screen the keyboard leaves free,
   // so the box stays above the keyboard and the chat above it still scrolls.
   // (On a phone the page itself doesn't shrink when the keyboard opens.)
+  // When the keyboard closes (tapping the mic with it open, QA 08-12 #6) an
+  // iPhone reports the new size before it has scrolled back, so a panel placed
+  // by the old offset sat lower than the screen and the shop page showed above
+  // the header. Now: keyboard closed means simply full screen; it's fitted
+  // again while the keyboard animates; and a white cover behind the panel
+  // keeps the page hidden even for a moment.
   function fitScreen() {
-    var vv = window.visualViewport;
-    if (!vv || window.innerWidth > 480 || !panel.classList.contains("open")) { panel.style.height = panel.style.top = panel.style.bottom = ""; return; }
-    panel.style.top = vv.offsetTop + "px";
-    panel.style.bottom = "auto";
-    panel.style.height = vv.height + "px";
+    var vv = window.visualViewport, phone = window.innerWidth <= 480 && panel.classList.contains("open");
+    cover.classList.toggle("on", phone);
+    if (!vv || !phone) { panel.style.height = panel.style.top = panel.style.bottom = ""; return; }
+    if (vv.height >= window.innerHeight - 80 && vv.offsetTop < 2) panel.style.height = panel.style.top = panel.style.bottom = "";
+    else { panel.style.top = vv.offsetTop + "px"; panel.style.bottom = "auto"; panel.style.height = vv.height + "px"; }
     if (pinned) msgsEl.scrollTop = msgsEl.scrollHeight;
   }
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", fitScreen);
-    window.visualViewport.addEventListener("scroll", fitScreen);
+  var fitTimers = [];
+  function fitSoon() {
+    fitScreen();
+    fitTimers.forEach(clearTimeout);
+    fitTimers = [120, 350, 700, 1200].map(function (ms) { return setTimeout(fitScreen, ms); });
   }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", fitSoon);
+    window.visualViewport.addEventListener("scroll", fitSoon);
+  }
+  input.addEventListener("focus", fitSoon);
+  input.addEventListener("blur", fitSoon);
+  // An iPhone scrolls the page back after the keyboard closes: fit again then too.
+  window.addEventListener("scroll", function () { if (panel.classList.contains("open") && window.innerWidth <= 480) fitSoon(); }, { passive: true });
   window.addEventListener("orientationchange", function () { setTimeout(fitScreen, 300); });
 
   // Leaving the page (another app, the phone locked, another tab): the mic
@@ -3221,6 +3238,7 @@
   if (stageEl) stageEl.onclick = function () { if (current && voiceMode && micBtn) micBtn.onclick(); };
   if (micBtn) micBtn.onclick = function () {
     if (skipClick) { skipClick = false; return; }
+    if (root.activeElement === input && window.innerWidth <= 480) input.blur();
     if (current && voiceMode && bargeOn()) return micOff();
     // Tapping the mic while the assistant is answering means "let me talk".
     if (current) {
@@ -3250,7 +3268,9 @@
   input.oninput = function () {
     typed = !!input.value;
     fitInput();
-    sendBtn.disabled = busy || !input.value.trim();
+    // While an answer is coming the button is Stop and must stay usable: typing
+    // used to grey it out until the next check, so Enter right after typing did nothing.
+    sendBtn.disabled = !current && (busy || !input.value.trim());
     clearTimeout(nudgeTimer);
     // Starting to type while the assistant is talking: stop talking, switch to text.
     // (Words the mic hears are put in the box by code, which fires no input event.)

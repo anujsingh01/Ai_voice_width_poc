@@ -467,11 +467,25 @@ var SCENARIOS = {
   } },
   stopTypedNew: { what: "While an answer is being written they type a new question and press Enter: the old answer stops and the new question is asked and answered", run: async function () {
     T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "Here are the mixer grinders. The Nakshatra V2 is 3,345 rupees with 3 jars. The Wonder JMG 500 watt is 3,855 rupees with a juicer. The Perfect Plus 750 watt is 6,295 rupees with 4 jars. The Iris 750 watt is 4,199 rupees. The Champion is 2,999 rupees. The Orion is 5,499 rupees with a 5 year motor warranty. Which one suits your kitchen?"; };
+    var t0 = Date.now();
     await T.typeAsk("tell me about all the mixer grinders in detail");
-    await T.until(function () { return T.lastBot().length > 60; }, 10000);
+    var first = await T.until(function () { return T.lastBot().length > 60; }, 10000);
+    var t1 = Date.now() - t0, btn = T.root().querySelector(".send"), atClick = btn.className + (btn.disabled ? " disabled" : "");
     await T.typeAsk("show me the steel cooker");
     var ok = await T.until(function () { return T.answers() >= 2 && /steel one/.test(T.lastBot()) && !T.root().querySelector(".send").classList.contains("stopnow"); }, 10000);
-    return [ok && T.asked().length === 2, "asked " + JSON.stringify(T.asked()) + ", last answer " + JSON.stringify(T.lastBot().slice(0, 60))];
+    return [ok && T.asked().length === 2, "asked " + JSON.stringify(T.asked()) + ", last answer " + JSON.stringify(T.lastBot().slice(0, 60)) +
+      ", first answer showing " + first + " after " + t1 + " ms, button at the 2nd question: " + atClick + ", box now " + JSON.stringify(T.root().querySelector(".bar textarea").value)];
+  } },
+  stopTypedFast: { what: "While an answer is being written they type and press Enter at once (no gap): the key isn't ignored, the new question is asked", run: async function () {
+    T.reply = function (q) { return /steel/.test(q) ? "The steel one is the Popular 5 litre at 2,950 rupees." : "Here are the mixer grinders. The Nakshatra V2 is 3,345 rupees with 3 jars. The Wonder JMG 500 watt is 3,855 rupees with a juicer. The Perfect Plus 750 watt is 6,295 rupees with 4 jars. The Iris 750 watt is 4,199 rupees. Which one suits your kitchen?"; };
+    await T.typeAsk("tell me about all the mixer grinders in detail");
+    await T.until(function () { return T.lastBot().length > 60; }, 10000);
+    var box = T.root().querySelector(".bar textarea");
+    box.focus(); box.value = "show me the steel cooker";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    var ok = await T.until(function () { return T.answers() >= 2 && /steel one/.test(T.lastBot()); }, 10000);
+    return [ok && T.asked().length === 2, "asked " + JSON.stringify(T.asked()) + ", box " + JSON.stringify(box.value)];
   } },
   pauseQuickAnswer: { what: "Store default: a one-word answer after the reply (\"gas\") is heard once the mic is back", run: async function () {
     await T.startVoice();
