@@ -1576,6 +1576,22 @@
   // The same in Devanagari (\b doesn't work there), and a sentence left on "..." .
   var MID_THOUGHT_HI = /(?:^|[\s,])(और|या|कि|के|का|की|को|से|में|तो|लेकिन|पर|मतलब|जैसे|वो|वह|एक|मेरा|मेरी|मुझे|थोड़ा|थोडा|और भी|जो)[\s,]*$/;
   function unfinished(t) { t = String(t || "").trim(); return MID_THOUGHT.test(t) || MID_THOUGHT_HI.test(t) || /(\.\.\.|…)$/.test(t); }
+  // Part of a phone number after the assistant asked for one ("77703…"):
+  // people say it in bits with pauses, and the turn used to end after six digits.
+  var NUM_WORD = /^(zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|shunya|ek|do|teen|char|chaar|paanch|panch|chhe|saat|aath|nau|शून्य|ज़ीरो|जीरो|एक|दो|तीन|चार|पांच|पाँच|छह|सात|आठ|नौ|डबल|ट्रिपल)$/i;
+  var ASKED_NUMBER = /phone|mobile|number|e-?mail|नंबर|नम्बर|मोबाइल|फ़ोन|फोन|ईमेल/i;
+  function numberGoingOn(t) {
+    var last = context().slice(-1)[0];
+    if (!last || last.role !== "assistant" || !ASKED_NUMBER.test(String(last.content))) return false;
+    var digits = 0, other = 0;
+    String(t || "").replace(/[०-९]/g, "0").split(/[\s,.;।-]+/).forEach(function (x) {
+      if (!x) return;
+      if (/^\+?\d+$/.test(x)) digits += x.replace(/\D/g, "").length;
+      else if (NUM_WORD.test(x)) digits += /^(double|triple|डबल|ट्रिपल)$/i.test(x) ? 0 : 1;
+      else other++;
+    });
+    return digits >= 3 && digits < 10 && digits >= other;
+  }
   // How long a pause ends their turn, learned per customer: some people stop
   // to think mid-sentence. It grows when they pause long and carry on, and
   // when they had to continue after being cut off; it eases back slowly.
@@ -1597,7 +1613,8 @@
   function waitFor(text, isFinal) {
     var w = pauseWait;
     if (!isFinal) w += 900; // the recognizer hasn't settled the words yet
-    if (unfinished(text)) w += 1400; // "...for my", "aur", "matlab": more is coming
+    if (numberGoingOn(text)) w += 3000; // a phone number, part said
+    else if (unfinished(text)) w += 1400; // "...for my", "aur", "matlab": more is coming
     else if (words(text).length < 4) w += 700; // "I want..." is rarely the whole thing
     return w;
   }
@@ -2045,7 +2062,7 @@
           setStatus("Listening… go on");
           clearTimeout(t.endTimer);
           var dangling = MID_THOUGHT.test(text) || words(text).length < 3;
-          var wait = dangling ? Math.max(4500, pauseWait * 2) : pauseWait + 1500;
+          var wait = numberGoingOn(text) ? Math.max(6000, pauseWait * 2) : dangling ? Math.max(4500, pauseWait * 2) : pauseWait + 1500;
           t.endTimer = setTimeout(function () { end(null); }, Math.max(0, t.lastAt + wait - Date.now()));
           return;
         }
@@ -2390,11 +2407,14 @@
       if (cloudPrefix) { text = cloudPrefix + " " + text; cloudPrefix = ""; }
       // Holding the mic: nothing is sent until they let go. A sentence left
       // unfinished ("...कुकर के बारे में और", "for my...") waits up to 4 s for the rest.
-      if (holdTalk || (unfinished(text) && !turn.waited)) {
-        turn.waited = !holdTalk;
+      // Part of a phone number waits longer, and again for each part (up to four).
+      var number = !holdTalk && numberGoingOn(text) && (turn.numberWaits || 0) < 4;
+      if (holdTalk || number || (unfinished(text) && !turn.waited)) {
+        if (number) turn.numberWaits = (turn.numberWaits || 0) + 1;
+        else turn.waited = !holdTalk;
         cloudPrefix = text; input.value = text; turn.partial = "";
         clearTimeout(turn.safety);
-        if (!holdTalk) turn.safety = setTimeout(function () { if (!turn.done && !turn.partial) askCarried(); }, 4000);
+        if (!holdTalk) turn.safety = setTimeout(function () { if (!turn.done && !turn.partial) askCarried(); }, number ? 5000 : 4000);
         setStatus(holdTalk ? "Listening… let go when you're done" : "Listening… go on");
         return;
       }

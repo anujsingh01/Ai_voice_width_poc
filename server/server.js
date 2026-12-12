@@ -286,6 +286,8 @@ async function handleChat(req, res) {
   let asked = last.content; // the customer's own words, before the page note below
   // "Talk to me in Tamil" typed in English letters: their choice of language wins.
   const namedLanguage = messages.some((m) => m.role === "user" && /\b(hindi|tamil|telugu|bengali|bangla|marathi|gujarati|kannada|malayalam|english)\b/i.test(String(m.content)));
+  // Hindi picked (or heard), but this message is plainly English: answer in English.
+  const english = ((chosen && chosen !== "english") || spoken) && plainEnglish(asked);
   const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
   const pageNote = page?.kind === "product" ? `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)` : "";
   if (pageNote) last.content = `${pageNote}\n${last.content}`;
@@ -383,11 +385,12 @@ async function handleChat(req, res) {
   // The list just shown (the widget sends its links) and a question about it.
   const shownDocs = Array.isArray(body.shown) && REFINE_Q.test(asked) && !callbackTurn ? body.shown.slice(0, LIST_MAX).map((u) => typeof u === "string" && index.product(u.split(/[?#]/)[0])).filter((d) => d?.kind === "product") : [];
   const refining = shownDocs.length >= 2;
-  const wantsList = (LIST_Q.test(asked) || refining) && !callbackTurn;
+  const wantN = callbackTurn ? 0 : listCount(asked);
+  const wantsList = (LIST_Q.test(asked) || refining || wantN > 0) && !callbackTurn;
   const focusDoc = !wantsList && focused?.kind === "product" && (!named || `${focused.title} ${focused.category}`.toLowerCase().includes(named.label.split(" ").at(-1))) ? focused : null;
   const userText = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
   const gasOnly = gasOnlyIn(messages.filter((m) => m.role === "user").map((m) => String(m.content)));
-  const fast = callbackTurn || focusDoc || gasOnly || longTalk || wantsList || process.env.FAST_LANE === "off" || (chosen && chosen !== "english") ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  const fast = callbackTurn || focusDoc || gasOnly || longTalk || wantsList || process.env.FAST_LANE === "off" || (chosen && chosen !== "english" && !english) ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
   info.callback = callbackTurn;
   const plan = callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : refining ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
@@ -425,6 +428,8 @@ async function handleChat(req, res) {
     callbacks.save({ visitor, phone: contact.phone, email: contact.email, messages, lang: chosen || spoken || wrote || "", page: page?.url ?? "", mode: body.mode });
     const what = contact.phone ? `phone number (${callbacks.showPhone(contact.phone)})` : `email (${contact.email})`;
     contactNote = `(The customer just gave their ${what} for a call back. It is saved for the Prestige team, and someone will get back to them about what they asked. Reply in one or two short sentences: thank them, read the ${contact.phone ? "number" : "email"} back so they can check it${contact.phone ? (body.mode === "voice" ? `, digit by digit: "${callbacks.sayPhone(contact.phone)}"` : ` as ${callbacks.showPhone(contact.phone)}`) : ""}, and say someone from our team will get back to them; don't promise a time or a channel. If what they want help with isn't clear from the chat, ask what it's about; otherwise ask if there's anything else you can help with meanwhile. No product recommendation in this reply.)`;
+  } else if (!callbackTurn && callbacks.asksCallback(asked) && !contact.partial) {
+    contactNote = `(They want to leave their phone number or email so our team can get back to them. You can take it: in one short sentence say yes, and ask them to ${body.mode === "voice" ? "say" : "type"} their 10-digit mobile number or email now; it goes to the Prestige team. Never say you can't note, write down or save a number.)`;
   } else if (callbackTurn) {
     contactNote = `(The customer seems to be giving a phone number for a call back, but only ${contact.partial.length} digits came through (${contact.partial}). Kindly ask them to ${body.mode === "voice" ? "say" : "type"} their full 10-digit mobile number again, or an email. Nothing is saved yet.)`;
   }
@@ -483,9 +488,14 @@ async function handleChat(req, res) {
     }
   }
   const ranged = plan?.searches?.find((x) => x?.min_price || x?.max_price);
-  const listOf = refining ? { only: true } : wantsList ? { min: ranged?.min_price || 0, max: ranged?.max_price || 0 } : null;
+  const listOf = refining ? { only: true } : wantsList ? { min: ranged?.min_price || 0, max: ranged?.max_price || 0, n: wantN } : null;
   if (plan) {
     found = runPlan(index, plan, last.content);
+    // "Four to five items" and fewer models than that came back: search wider.
+    if (wantN && plan.searches?.some((x) => x?.list) && listShown(productsIn(found), listOf).length < wantN) {
+      for (const x of plan.searches) if (x?.list) x.list = 30;
+      found = runPlan(index, plan, last.content);
+    }
     if (process.env.DEBUG) console.log(`plan (${plan.fast ? "fast lane, " : ""}${Date.now() - started} ms): ${JSON.stringify(plan)}`);
   }
   else {
@@ -513,9 +523,7 @@ async function handleChat(req, res) {
   const docs = productsIn(found);
   // What the list's cards will show (cardTrailer), so the reply gives the right count and prices.
   const listView = listOf && !listOf.only ? (() => {
-    const kind = docs.find((d) => d.kind === "product")?.category, models = new Map();
-    for (const d of docs) if (d.kind === "product" && d.inStock && d.category === kind && (!listOf.min || d.price >= listOf.min) && (!listOf.max || d.price <= listOf.max) && !models.has(modelKey(d.title))) models.set(modelKey(d.title), d.price);
-    const prices = [...models.values()].slice(0, LIST_MAX);
+    const prices = listShown(docs, listOf).slice(0, listOf.n || LIST_MAX);
     return { n: prices.length, lo: Math.min(...prices), hi: Math.max(...prices) };
   })() : null;
 
@@ -542,7 +550,7 @@ async function handleChat(req, res) {
   // shopper and what a good salesperson does at this step of the sale.
   const style = styleFor(visitor);
   const note = style === "engine" && !callbackTurn ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
-  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${chosen || spoken}|${qKey}`;
+  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${english ? "english" : chosen || spoken}|${qKey}`;
   const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote || (spoken ? "" : "latin"));
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
@@ -575,13 +583,14 @@ async function handleChat(req, res) {
       ...(contactNote ? [{ type: "text", text: contactNote }] : []),
       ...(gasOnly && !callbackTurn ? [{ type: "text", text: "(The customer wants gas-only products: don't recommend anything that works on induction, including products mentioned earlier in this chat. The results above marked Non Induction are the gas-only ones: recommend them plainly as made for gas, without explaining how they were picked. If the results above have none, say plainly that we don't have one, and ask whether they'd like to see other options." + (plan?.searches?.some((x) => x?.material) ? " A search in the material they asked for that found nothing means none of that material is gas-only, since ours work on gas and induction, not that we don't sell it: say we don't have a gas-only one in that material and ours also work on induction, never that we don't sell that material." : "") + ")" }] : []),
       ...(focusDoc ? [{ type: "text", text: `(They're asking about the product you recommended last, ${focusDoc.title}${body.mode === "voice" ? "" : `; when you name it, write it as the link [${focusDoc.title.split(/\s[|–-]\s|,|\(/)[0].trim()}](${focusDoc.url})`}. Answer about this product, from its page above; don't switch to another product unless they ask for alternatives. You can't add it to their cart: end with a question about it, or "tap Add to cart on the card if it suits you".)` }] : []),
-      ...(Chosen ? [{ type: "text", text: Chosen === "English" ? "(The customer chose English for this chat. Reply in English.)" : `(The customer chose ${Chosen} for this chat. Reply in ${Chosen}, in its own script; keep product names in English letters. What they said may have been written down from their voice and misspelt.)` }] : []),
+      ...(english ? [{ type: "text", text: `(This message is in English, though the chat so far was in ${Chosen || spoken[0].toUpperCase() + spoken.slice(1)}. Reply in English, in English letters only; no Devanagari or other scripts.)` }] : []),
+      ...(Chosen && !english ? [{ type: "text", text: Chosen === "English" ? "(The customer chose English for this chat. Reply in English.)" : `(The customer chose ${Chosen} for this chat. Reply in ${Chosen}, in its own script; keep product names in English letters. What they said may have been written down from their voice and misspelt.)` }] : []),
       ...(!Chosen && wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
       // English letters (English or Hinglish): replies sometimes slipped into Devanagari ("Bढ़िया").
       ...(!Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage ? [{ type: "text", text: "(The customer wrote in English letters. Reply only in English letters, Hinglish included; no Devanagari or other scripts.)" }] : []),
-      ...(!Chosen && spoken ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
+      ...(!Chosen && spoken && !english ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
-      ...(refining ? [{ type: "text", text: `(They're narrowing down the ${shownDocs.length} products you just showed. Answer from those only, never another product. A product fits only if its page above says so: a page that doesn't say (for example "Base: not stated") doesn't count as fitting; say you can't confirm that one. Say how many fit and name exactly that many, every one that fits${body.mode === "voice" ? "" : ", each on its own line as [name](url) – ₹price and the fact that makes it fit"}; their cards show under your reply. If none fits, say so plainly and ask if they'd like to see others. Then the one you'd pick and why${body.mode === "voice" ? ", in at most three short sentences in all" : ""}.)` }] : wantsList ? [{ type: "text", text: `(They asked to see several products together${listRange ? `, in the price range of the one shown before: ₹${listRange[0].toLocaleString("en-IN")} to ₹${listRange[1].toLocaleString("en-IN")}` : ""}. This overrides "one product": ${listView?.n ? `the cards under your reply show ${listView.n} in-stock matches from the results, ₹${listView.lo.toLocaleString("en-IN")} to ₹${listView.hi.toLocaleString("en-IN")}, sorted by price, each with its picture, price and Add to cart (say ${listView.n}, not another number)` : "nothing in the results fits what they asked"}. ${body.mode === "voice" ? "Don't read them out: in two short sentences say how many you're showing and the price range they cover, name the one you'd pick and why, and ask if they want to narrow it down (size, price, use)." : "Write one short line before the list, then each product on its own line: [name](url) – ₹price (discount), and one key fact (size, wattage, jars). Then the one you'd pick and why, and a question to narrow it down (size, price, use)."} If no product fits the range they asked for, say so plainly and show the nearest ones instead.)` }] : []),
+      ...(refining ? [{ type: "text", text: `(They're narrowing down the ${shownDocs.length} products you just showed. Answer from those only, never another product. A product fits only if its page above says so: a page that doesn't say (for example "Base: not stated") doesn't count as fitting; say you can't confirm that one. Say how many fit and name exactly that many, every one that fits${body.mode === "voice" ? "" : ", each on its own line as [name](url) – ₹price and the fact that makes it fit"}; their cards show under your reply. If none fits, say so plainly and ask if they'd like to see others. Then the one you'd pick and why${body.mode === "voice" ? ", in at most three short sentences in all" : ""}.)` }] : wantsList ? [{ type: "text", text: `(They asked to see several products together${listRange ? `, in the price range of the one shown before: ₹${listRange[0].toLocaleString("en-IN")} to ₹${listRange[1].toLocaleString("en-IN")}` : ""}. This overrides "one product": ${listView?.n ? `the cards under your reply show ${listView.n} in-stock matches from the results, ₹${listView.lo.toLocaleString("en-IN")} to ₹${listView.hi.toLocaleString("en-IN")}, sorted by price, each with its picture, price and Add to cart (say ${listView.n}, not another number)${wantN > listView.n ? `. They asked for ${wantN}: say plainly that only ${listView.n} in stock fit what they asked` : ""}` : "nothing in the results fits what they asked"}. ${body.mode === "voice" ? "Don't read them out: in two short sentences say how many you're showing and the price range they cover, name the one you'd pick and why, and ask if they want to narrow it down (size, price, use)." : "Write one short line before the list, then each product on its own line: [name](url) – ₹price (discount), and one key fact (size, wattage, jars). Then the one you'd pick and why, and a question to narrow it down (size, price, use)."} If no product fits the range they asked for, say so plainly and show the nearest ones instead.)` }] : []),
       { type: "text", text: last.content },
     ],
   };
@@ -589,7 +598,7 @@ async function handleChat(req, res) {
   // English letters (Hinglish too): see BADHIYA.
   res.focusDoc = focusDoc;
   res.wantsList = listOf;
-  res.latin = !Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage;
+  res.latin = english || (!Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage);
   res.writeHead(200, {
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-cache",
@@ -847,6 +856,38 @@ function scriptOf(text) {
   return n >= 4 ? name : "";
 }
 
+// A message plainly in English ("I need 2000 watt mixer grinder"), not
+// Hinglish: two or more everyday English words and no Hindi ones. A customer
+// who picked Hindi (or whose voice was heard as Hindi) and then asks in
+// English gets English back: replies in Hindi to English questions were the
+// most common language slip in the live answers.
+const EN_WORDS = new Set("i i'm me my we you your need want tell show send share give please about the a an of for with and or is are this that these those which what how one ones more other another any some can could does have has best cheaper cheapest expensive price range under between only item items option options catalog catalogue".split(" "));
+const HINGLISH_WORDS = new Set("mujhe muje mujhko mera meri mere hum humko hume aap aapka aapki aapke batao bataiye bataye bata dikhao dikhaiye dikha chahiye chaiye chahie hai hain ho tha thi ka ki ke ko se mein mai kya kaun kaunsa konsa kitna kitne kitni aur ya nahi nahin nhi wala wali wale dijiye dena karo kariye sakte sakta acha accha achha theek thik bhi toh yeh ye woh wo isme iska uska".split(" "));
+function plainEnglish(text) {
+  const t = String(text).replace(/^\(The customer has this product page open:[^\n]*\n/, "");
+  if (/[\u0900-\u0D7F]/.test(t)) return false; // any Indian script
+  const w = t.toLowerCase().match(/[a-z']+/g) ?? [];
+  if (w.length < 3 || w.some((x) => HINGLISH_WORDS.has(x))) return false;
+  return new Set(w.filter((x) => EN_WORDS.has(x))).size >= 2;
+}
+
+// "A catalog of four to five items", "top 3", "send me 6 options": how many
+// products they asked to see (the larger of a range), or 0. Sizes, watts,
+// prices and family sizes aren't counts.
+const COUNT_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8 };
+const COUNT_N = `(\\d{1,2}|${Object.keys(COUNT_WORDS).join("|")})`;
+const COUNT_RANGE = `${COUNT_N}(?:\\s*(?:to|or|-|se|ya|से|या)\\s*${COUNT_N})?`;
+const COUNT_ITEMS = new RegExp(`(?:^|[\\s,(])${COUNT_RANGE}\\s+(?:different\\s+|more\\s+|best\\s+|good\\s+)?(?:items?|options?|products?|models?|choices?|pieces?|ones|आइटम|ऑप्शन|प्रोडक्ट|मॉडल)(?=[\\s.,!?)]|$)`, "i");
+const COUNT_LEAD = new RegExp(`(?:\\b(?:top|best|show me|send me|share me|give me|list|catalog(?:ue)? of)|कैटलॉग)\\s+${COUNT_RANGE}(?!\\s*(?:l|ltr|litres?|liters?|ml|w|watts?|cm|mm|kg|inch|jars?|burners?|people|persons|members|log|year|years|rs|rupees|k|thousand|hazaar|₹|%|\\d))(?=[\\s.,!?]|$)`, "i");
+function listCount(text) {
+  const t = String(text).replace(/,/g, " , ");
+  const m = t.match(COUNT_ITEMS) ?? t.match(COUNT_LEAD);
+  if (!m) return 0;
+  const num = (x) => (x == null ? 0 : /^\d+$/.test(x) ? Number(x) : COUNT_WORDS[x.toLowerCase()] ?? 0);
+  const n = Math.max(num(m[1]), num(m[2]));
+  return n >= 2 ? Math.min(n, LIST_MAX) : 0;
+}
+
 // A question that weighs products against each other, in English, Hinglish
 // or the eight Indian languages.
 // "Show me several / a catalogue / everything between 3,000 and 6,000": a list
@@ -855,6 +896,13 @@ const LIST_Q = /\b(catalog(ue)?|list|multiple|several|all (the |your )?(options|
 // "This price range" with no numbers: around the price of the product shown last.
 const THIS_RANGE = /\b(this|is|isi|iss|same|similar)\s+(price\s*)?range\b|(इस|इसी)\s*(price|प्राइस)?\s*(range|रेंज)/i;
 const LIST_MAX = 8;
+// The prices of the in-stock models a list's cards can show: one per model,
+// of the first result's kind, in the price range asked.
+function listShown(docs, list) {
+  const kind = docs.find((d) => d.kind === "product")?.category, models = new Map();
+  for (const d of docs) if (d.kind === "product" && d.inStock && d.category === kind && (!list.min || d.price >= list.min) && (!list.max || d.price <= list.max) && !models.has(modelKey(d.title))) models.set(modelKey(d.title), d.price);
+  return [...models.values()];
+}
 // "Which of these have 3 jars?", "only the steel ones", "inmein se sasta": about the list just shown.
 const REFINE_Q = /\b(of these|of them|among (these|them)|from (these|this list|the list)|only the ones|just the ones|which ones|in ?mein se|in ?me se|un ?mein se|un ?me se|inme se|inmein)\b|इनमें से|इन में से|इनमे से|उनमें से|उन में से|इनमें|इन्हीं में/i;
 const COMPARE_Q = /\b(vs\.?|versus|compare|comparison|difference|differ|better|which (one|is|should)|kaun ?sa|kaunsa|ya phir|farak|fark|antar|behtar)\b|फ़र्क|फर्क|अंतर|तुलना|बेहतर|फरक|পার্থক্য|তুলনা|வித்தியாசம்|ஒப்பீடு|తేడా|పోలిక|ફરક|તફાવત|ವ್ಯತ್ಯಾಸ|വ്യത്യാസം/i;
@@ -911,7 +959,8 @@ function cardTrailer(reply, docs, question = "", fallback = null, list = false) 
     const k = f.linked ? `${f.key}|${modelKey(f.d.title)}` : f.key;
     if (!byKey.has(k) || better(f, byKey.get(k))) byKey.set(k, f);
   }
-  let kept = [...byKey.values()].sort((a, b) => a.at - b.at).slice(0, list ? LIST_MAX : 3);
+  const cap = list?.n || LIST_MAX;
+  let kept = [...byKey.values()].sort((a, b) => a.at - b.at).slice(0, list ? cap : 3);
   // A list: the reply names a few; the rest of the in-stock results of the
   // same kind, in the price range asked, fill the cards, one per model, cheapest first.
   if (list) {
@@ -922,13 +971,13 @@ function cardTrailer(reply, docs, question = "", fallback = null, list = false) 
     // Narrowing down: the shown products the reply names by their model name too
     // (a spoken reply has no links: "Stack-O-Mix and Nakshatra Plus").
     if (list.only) for (const d of docs) {
-      if (kept.length >= LIST_MAX) break;
+      if (kept.length >= cap) break;
       const m = d.kind === "product" && shortModel(d.title);
       if (!m || kept.some((f) => f.d === d || modelKey(f.d.title) === modelKey(d.title)) || !text.includes(` ${m} `)) continue;
       kept.push({ at: Infinity, linked: false, key: nameKey(d.title), d });
     }
     for (const d of list.only ? [] : docs) {
-      if (kept.length >= LIST_MAX) break;
+      if (kept.length >= cap) break;
       if (d.kind !== "product" || !d.inStock || models.has(modelKey(d.title)) || (kind && d.category !== kind) || !inRange(d)) continue;
       models.add(modelKey(d.title));
       kept.push({ at: Infinity, linked: false, key: nameKey(d.title), d });

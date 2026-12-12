@@ -850,6 +850,21 @@ var SCENARIOS = {
     var ok = await T.until(function () { return /didn't catch/.test(T.status()); }, 8000);
     return [ok && T.asked().length === 0, "status \"" + T.status() + "\", asked " + JSON.stringify(T.asked())];
   } },
+  numberInParts: { what: "Chrome's recognizer: asked for a phone number, the customer says it in two parts with a pause: one turn with the whole number", run: async function () {
+    T.reply = function (q) { return /call/.test(q) ? "Sure, please say your 10-digit mobile number." : "Thank you, someone from our team will call you."; };
+    T.notDone = function (text) { var d = text.replace(/\D/g, "").length; return d >= 3 && d < 10; }; // as the server judges part of a number
+    await T.startVoice();
+    await T.say("please call me");
+    await T.backToListening(1);
+    await T.sleep(150);
+    await T.say("7 7 7 0 3 3");
+    await T.sleep(3500);
+    await T.say("4 5 1 2");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 15000);
+    await T.sleep(1500);
+    var a = T.asked();
+    return [ok && a.length === 2 && a[1].replace(/\D/g, "") === "7770334512", "asked " + JSON.stringify(a)];
+  } },
   micRestart: { what: "Chrome stops the mic mid-sentence; the words before and after are kept", run: async function () {
     await T.startVoice();
     await T.say("I want a cooker");
@@ -904,6 +919,20 @@ var SCENARIOS = {
     var sc = T.scribe, url = sc.urls[0] || "";
     return [ok && ok2 && sawLive && JSON.stringify(T.asked()) === JSON.stringify(["I need a cooker for four people", "on gas"]) && sc.opened === 1 && /token=tok/.test(url) && /audio_format=pcm_16000/.test(url) && sc.loudWhileSpeaking === 0 && !T.rec.starts,
       "asked " + JSON.stringify(T.asked()) + ", live words " + sawLive + ", connections " + sc.opened + ", audio sent while speaking " + sc.loudWhileSpeaking + ", Chrome recognizer starts " + T.rec.starts + ", url " + url.replace(/^.*\?/, "?")];
+  } },
+  scribeNumberInParts: { what: "Asked for a phone number, the customer says it in two parts with a pause (\"77703 3\" ... \"4 5 1 2\"): one turn with the whole number, not six digits sent on their own", run: async function () {
+    T.reply = function (q) { return /call/.test(q) ? "Sure, please say your 10-digit mobile number." : "Thank you, someone from our team will call you."; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("please call me");
+    await T.cloudBack(1, 20000);
+    await T.scribeSay("77703 3");
+    await T.sleep(2500);
+    await T.scribeSay("4 5 1 2");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 15000);
+    await T.sleep(1500);
+    var a = T.asked();
+    return [ok && a.length === 2 && a[1].replace(/\D/g, "") === "7770334512", "asked " + JSON.stringify(a)];
   } },
   scribeHindi: { what: "Scribe hears Hindi: the turn goes to the server marked as spoken Hindi, so the answer comes in Hindi", run: async function () {
     await T.startVoice();

@@ -106,7 +106,7 @@ export function runPlan(index, plan, latest = "") {
     }
     // A few results each, so the answer stays focused; a list asked for (s.list, server.js) gets 10.
     const { list, ...rest } = s;
-    const input = { ...rest, limit: list ? 10 : s.sort && s.sort !== "relevance" ? 4 : 3 };
+    const input = { ...rest, limit: list ? (typeof list === "number" ? list : 10) : s.sort && s.sort !== "relevance" ? 4 : 3 };
     const filters = Object.entries(rest).filter(([k, v]) => k !== "query" && v !== "" && v !== 0 && v != null).map(([k, v]) => `${k}=${v}`).join(", ");
     const found = runTool(index, "search_products", input); // relaxes empty searches itself (tools.js)
     parts.push(`SEARCH "${s.query}"${filters ? ` (${filters})` : ""}:\n${found}`);
