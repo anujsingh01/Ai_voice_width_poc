@@ -1592,6 +1592,52 @@
     });
     return digits >= 3 && digits < 10 && digits >= other;
   }
+  // Words the live listener got wrong rather than words the customer said:
+  // Hindi written in Urdu script (Scribe's "Urdu" label alone is just read as
+  // Hindi, see ISO: the words themselves are fine), the listener stuck repeating one word ("ive
+  // ive ive", "। । ।"), letters from scripts nobody here uses (Chinese,
+  // Japanese, Korean, Thai) in a Hindi sentence. "urdu", "loop", "script" or "".
+  var URDU_LETTERS = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  var FOREIGN_LETTERS = /[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+  function misheard(t) {
+    t = String(t || "");
+    if (URDU_LETTERS.test(t)) return "urdu";
+    if (FOREIGN_LETTERS.test(t)) return "script";
+    if (/([।॥|]\s*){3,}/.test(t)) return "loop";
+    // Repeated digits and number words are a phone number ("nine nine nine nine"), not a loop.
+    var words = t.toLowerCase().replace(/[०-९]/g, "0").split(/[\s,.;:!?।"'()-]+/).filter(function (x) { return x && !/^\+?\d+$/.test(x) && !NUM_WORD.test(x); });
+    var count = {}, run = 1, most = 0;
+    for (var i = 0; i < words.length; i++) {
+      run = i && words[i] === words[i - 1] ? run + 1 : 1;
+      if (run >= 4) return "loop";
+      count[words[i]] = (count[words[i]] || 0) + 1;
+      most = Math.max(most, count[words[i]]);
+    }
+    return words.length >= 6 && most > words.length / 2 ? "loop" : "";
+  }
+  // Hear the turn's recording again (the browser keeps the last minute of
+  // the mic): Urdu or stray letters as Hindi, then as English; a loop with
+  // the language left open. The first clean result, or null.
+  function hearAgain(fault, fromMs) {
+    var clip = clipSince(Math.max(fromMs, performance.now() - 14000));
+    if (!clip) return Promise.resolve(null);
+    var tries = fault === "loop" ? [""] : ["hin", "eng"];
+    var next = function (i) {
+      if (i >= tries.length) return null;
+      var ac = window.AbortController ? new AbortController() : null;
+      var timer = ac && setTimeout(function () { ac.abort(); }, 8000);
+      return fetch(cfg.server + "/api/listen/again" + (tries[i] ? "?lang=" + tries[i] : ""), { method: "POST", headers: { "Content-Type": "audio/wav" }, body: clip, signal: ac ? ac.signal : undefined })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; })
+        .then(function (j) {
+          clearTimeout(timer);
+          var text = j && String(j.text || "").trim();
+          if (text && !noWords(text) && !misheard(text)) return { text: text, lang: ISO[String(j.language || "").toLowerCase()] || "" };
+          return next(i + 1);
+        });
+    };
+    return next(0);
+  }
   // How long a pause ends their turn, learned per customer: some people stop
   // to think mid-sentence. It grows when they pause long and carry on, and
   // when they had to continue after being cut off; it eases back slowly.
@@ -2127,7 +2173,7 @@
   // answered (pendingLevel: the turn just sent, until the server says it was
   // meant for the assistant). Someone else talking nearby doesn't teach it.
   var customerLevel = 0, pendingLevel = 0, notForMeRun = 0;
-  var ISO = { en: "english", eng: "english", hi: "hindi", hin: "hindi", bn: "bengali", ben: "bengali", ta: "tamil", tam: "tamil", te: "telugu", tel: "telugu", mr: "marathi", mar: "marathi", gu: "gujarati", guj: "gujarati", kn: "kannada", kan: "kannada", ml: "malayalam", mal: "malayalam" };
+  var ISO = { en: "english", eng: "english", hi: "hindi", hin: "hindi", ur: "hindi", urd: "hindi", bn: "bengali", ben: "bengali", ta: "tamil", tam: "tamil", te: "telugu", tel: "telugu", mr: "marathi", mar: "marathi", gu: "gujarati", guj: "gujarati", kn: "kannada", kan: "kannada", ml: "malayalam", mal: "malayalam" };
   var SCRIBE_RATES = [8000, 16000, 22050, 24000, 44100, 48000];
   function useCloud() { return cloudOn && !cloudBroken && !!window.WebSocket && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
   function closeCloud() {
@@ -2394,6 +2440,8 @@
     }
     function finish(text) {
       if (turn.done) return;
+      // Hearing it again: what comes meanwhile is in that recording too.
+      if (turn.rehearing) { turn.extra = ((turn.extra || "") + " " + text).trim(); return; }
       if (STOP_ONLY.test(text)) { turn.partial = ""; if (!cloudPrefix) input.value = ""; setStatus("Listening… I've stopped, go ahead"); return; }
       if (noWords(text)) { turn.partial = ""; if (!cloudPrefix) input.value = ""; setStatus("Listening… take your time"); return; }
       // The reply's own words heard back as it ended (speakers loud, echo
@@ -2402,6 +2450,31 @@
         if (isEchoRun(text, echoOf.text) || isEchoTail(text, echoOf.text)) { turn.partial = ""; input.value = ""; setStatus("Listening… take your time"); return; }
         text = dropEchoStart(text, echoOf.text);
         if (!text) return;
+      }
+      // Words the listener got wrong (Hindi in Urdu script, stuck on a word,
+      // stray Chinese letters): hear this turn's recording again before
+      // answering, never answer the garbled words. Nothing clean: ask again.
+      if (turn.carriedIn === undefined) turn.carriedIn = cloudPrefix;
+      var fault = !turn.reheard && turn.firstAt ? misheard(text) : "";
+      if (fault) {
+        var carriedIn = turn.carriedIn, garbled = text;
+        turn.reheard = turn.rehearing = true;
+        cloudPrefix = ""; turn.partial = ""; clearTimeout(turn.safety);
+        setStatus("Listening… one moment");
+        hearAgain(fault, turn.firstAt - 1500).then(function (again) {
+          turn.rehearing = false;
+          problem("misheard", fault + (again ? " fixed" : " not fixed") + ": " + garbled.slice(0, 80) + (again ? " -> " + again.text.slice(0, 80) : ""));
+          if (turn.done) return;
+          var extra = turn.extra || "";
+          turn.extra = "";
+          cloudPrefix = carriedIn;
+          if (again) { if (again.lang) heardLang = again.lang; finish(again.text); return; }
+          turn.firstAt = 0; turn.reheard = false;
+          if (extra) { finish(extra); return; }
+          input.value = cloudPrefix;
+          setStatus("Sorry, I didn't catch that. Please say it again, or type it.");
+        });
+        return;
       }
       // They carried on after their question went off: the two halves are one question.
       if (cloudPrefix) { text = cloudPrefix + " " + text; cloudPrefix = ""; }
@@ -2481,6 +2554,7 @@
           if (noWords(np)) return;
           // New words (not just punctuation added a moment later): when the customer last spoke.
           if (bare(np) !== bare(turn.partial)) turn.partialAt = Date.now();
+          if (!turn.firstAt) turn.firstAt = performance.now();
           turn.partial = np;
           input.value = echoOf && Date.now() < echoOf.until + 4000 ? dropEchoStart(np, echoOf.text) : np;
           if (turn.partial) {

@@ -355,7 +355,10 @@ export function formatDoc(d, want = {}) {
   // Some pages say "Capacity: 1 L" on a 5 L cooker; the size in the name wins.
   const named = [...d.title.matchAll(/(\d+(?:\.\d+)?)\s*(?:l|ltr|litres?|liters?)\b/gi)].map((m) => Number(m[1]));
   const wrongCapacity = (k, v) => k === "Capacity" && named.length && !named.includes(parseFloat(v));
-  const specs = Object.entries(d.specs).filter(([k, v]) => !SKIP_SPECS.has(k) && !wrongCapacity(k, v) && (want.size || !/dimension/i.test(k))).map(([k, v]) => `${k}: ${v}`);
+  // Some store pages carry a stove's fields on other products ("Ignition Type:
+  // Manual" on a mixer grinder), and the answer repeated them.
+  const stove = /stove|hob|burner|cooktop/i.test(`${d.category ?? ""} ${d.title}`);
+  const specs = Object.entries(d.specs).filter(([k, v]) => !SKIP_SPECS.has(k) && !wrongCapacity(k, v) && (want.size || !/dimension/i.test(k)) && (stove || !/ignition/i.test(k))).map(([k, v]) => `${k}: ${v}`);
   // Gas or induction is the first thing people ask about a cooker or pan; when
   // the page has no Base line, say so plainly rather than leave a gap to guess at.
   // Some pages contradict themselves: "Gas & Induction Compatible" in the name, "Base: Non Induction" in the specs.

@@ -176,6 +176,7 @@ function sizeOf(d) {
   return l ? Number(l[1]) : 0;
 }
 
+const PACK_KINDS = /stove|hob|chimney|fryer|oven|mixer|grinder|kettle|cooktop|tawa|kadai|pan\b|cooker|iron|toaster|juicer|sandwich|blender|purifier/;
 function searchProducts(index, input) {
   {
     const limit = Math.min(10, Math.max(1, Number(input.limit) || 6));
@@ -185,6 +186,19 @@ function searchProducts(index, input) {
     const abroad = /usa|canada|110\s*v/i.test(query);
     found = found.filter((d) => d.kind === "product" && (abroad || !(d.specs?.Voltage === "110" || /usa\s*&\s*canada|110\s*v\s*ac/i.test((d.keyFeatures ?? []).join(" ")))));
     if (!PART_WORDS.test(`${query} ${input.category ?? ""}`)) found = found.filter((d) => !COOKER_PART.test(d.category ?? ""));
+    // A pack led by another kind of product ("Gas Stove + 5 L Cooker" in a
+    // cooker search, "Air Fryer + Mixer" in a mixer one): the answer led with
+    // the stove. Left out unless they asked for a combo, a set or that product.
+    const packKind = String(input.category ?? "").split(">").pop().trim().toLowerCase().split(/\s+/).pop().replace(/e?s$/, "");
+    if (packKind && !/\bcombo|\bpack|\bset\b|\+|\bwith\b/i.test(query)) {
+      found = found.filter((d) => {
+        const first = d.title.split(/\s\+\s/);
+        if (first.length < 2) return true;
+        const lead = first[0].toLowerCase();
+        const other = lead.match(PACK_KINDS)?.[0];
+        return !other || lead.includes(packKind) || query.toLowerCase().includes(other);
+      });
+    }
     // A model they named comes first, in stock or not, so the answer can say
     // "the Deluxe Plus is out of stock" instead of quietly talking about another.
     const name = tokenize(query).filter((t) => !GENERIC.has(t) && !/^\d/.test(t));
@@ -265,7 +279,10 @@ function searchProducts(index, input) {
       found = [...found].sort((a, b) => (input.sort === "size_high_to_low" ? sizeOf(b) - sizeOf(a) : sizeOf(a) - sizeOf(b)));
     }
     if (input.sort?.startsWith("watts")) {
-      found = found.filter(watts);
+      // A pack of two different products ("Air Fryer + Mixer Grinder") shows the
+      // power of only one of them: "the most powerful mixer grinder" led with an
+      // air fryer's 1800 W. Packs count only when they asked for one.
+      found = found.filter((d) => watts(d) && (!/\s\+\s/.test(d.title) || /\bcombo|\bpack|\+/i.test(query)));
       found = [...found].sort((a, b) => (input.sort === "watts_high_to_low" ? watts(b) - watts(a) : watts(a) - watts(b)));
     }
     if (!found.length && input.sort === "newest") {

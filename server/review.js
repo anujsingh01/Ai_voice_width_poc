@@ -74,6 +74,7 @@ export const PROBLEMS = {
   browser_voice_failed: "Browser's own voice failed",
   chat_failed: "Answer didn't arrive (connection)",
   script_error: "Chat script error",
+  misheard: "Speech misheard (Urdu script, stuck word, stray letters): heard again",
 };
 
 const WEIGHT = { critical: 80, serious: 40, major: 25, minor: 10 };

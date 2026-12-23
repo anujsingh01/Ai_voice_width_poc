@@ -311,6 +311,13 @@
       var said = T.whisper ? T.whisper(T.truth) : T.truth;
       return sleep(T.sttMs).then(function () { return T.sttDown ? new Response("{}", { status: 502 }) : json({ text: said, language: "auto" }); });
     }
+    // The second listen to a misheard turn: T.again(lang) says what it hears ("hin", "eng" or "" for open).
+    if (u.indexOf("/api/listen/again") >= 0) {
+      var asLang = (u.match(/lang=(\w+)/) || [])[1] || "";
+      (T.againCalls = T.againCalls || []).push(asLang + ":" + (opts.body && opts.body.size > 44 ? "audio" : "no audio"));
+      var r2 = T.again ? T.again(asLang) : null;
+      return sleep(300).then(function () { return r2 ? json(r2) : new Response("{}", { status: 502 }); });
+    }
     if (u.indexOf("/api/event") >= 0) { try { (T.events = T.events || []).push(JSON.parse(opts.body)); } catch (e) {} return Promise.resolve(new Response(null, { status: 204 })); }
     if (u.indexOf("/api/tts") >= 0 && T.ttsReal) {
       var said = JSON.parse(opts.body).text;
@@ -933,6 +940,53 @@ var SCENARIOS = {
     await T.sleep(1500);
     var a = T.asked();
     return [ok && a.length === 2 && a[1].replace(/\D/g, "") === "7770334512", "asked " + JSON.stringify(a)];
+  } },
+  scribeUrdu: { what: "Scribe writes Hindi speech in Urdu script: the turn is heard again as Hindi and asked in Hindi, never in Urdu letters", run: async function () {
+    T.again = function (lang) { return lang === "hin" ? { text: "मुझे चार लोगों के लिए कुकर चाहिए", language_code: "hin", language: "hin" } : null; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("مجھے چار لوگوں کے لیے ککر چاہیے", "urd");
+    var ok = await T.until(function () { return T.answers() >= 1; }, 15000);
+    var c = T.calls.filter(function (x) { return !x.check; }).pop() || {};
+    var a = T.asked();
+    return [ok && a.length === 1 && /कुकर/.test(a[0]) && !/[\u0600-\u06FF]/.test(a.join(" ")) && c.spoken === "hindi" && (T.againCalls || [])[0] === "hin:audio", "asked " + JSON.stringify(a) + ", spoken " + c.spoken + ", heard again " + JSON.stringify(T.againCalls)];
+  } },
+  scribeUrduLabel: { what: "Scribe labels Hindi speech as Urdu but writes it in Hindi letters: asked at once as Hindi, no second listen", run: async function () {
+    T.again = function () { return null; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("मुझे कुकर चाहिए", "urd");
+    var ok = await T.until(function () { return T.answers() >= 1; }, 15000);
+    var c = T.calls.filter(function (x) { return !x.check; }).pop() || {};
+    return [ok && T.asked()[0] === "मुझे कुकर चाहिए" && c.spoken === "hindi" && !(T.againCalls || []).length, "asked " + JSON.stringify(T.asked()) + ", spoken " + c.spoken + ", heard again " + JSON.stringify(T.againCalls || [])];
+  } },
+  scribeStrayLetters: { what: "Chinese letters inside a Hindi sentence: heard again as Hindi before it's asked", run: async function () {
+    T.again = function (lang) { return lang === "hin" ? { text: "3 लीटर कुकर दिखाओ", language: "hin" } : null; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("3 लीटर 炊 कुकर दिखाओ", "hin");
+    var ok = await T.until(function () { return T.answers() >= 1; }, 15000);
+    var a = T.asked();
+    return [ok && a.length === 1 && a[0] === "3 लीटर कुकर दिखाओ", "asked " + JSON.stringify(a) + ", heard again " + JSON.stringify(T.againCalls)];
+  } },
+  scribeStuckWord: { what: "The listener sticks on one word (\"ive ive ive ive\") and hearing again doesn't help: nothing is asked, it says it didn't catch that, and their next try is asked", run: async function () {
+    T.again = function () { return { text: "ive ive ive ive", language: "eng" }; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("ive ive ive ive ive");
+    await T.sleep(4000);
+    var none = T.asked().length === 0, said = /didn't catch/.test(T.status());
+    await T.scribeSay("show me pressure cookers");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 15000);
+    var a = T.asked();
+    return [none && said && ok && a.length === 1 && a[0] === "show me pressure cookers", "nothing asked first " + none + ", said didn't catch " + said + ", asked " + JSON.stringify(a)];
+  } },
+  scribeNumberNotLoop: { what: "A phone number with repeated digits (\"nine nine nine nine\") is not taken for a stuck listener", run: async function () {
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("my number is nine nine nine nine eight eight seven seven six six");
+    var ok = await T.until(function () { return T.asked().length >= 1; }, 15000);
+    return [ok && !(T.againCalls || []).length, "asked " + JSON.stringify(T.asked()) + ", heard again " + JSON.stringify(T.againCalls || [])];
   } },
   scribeHindi: { what: "Scribe hears Hindi: the turn goes to the server marked as spoken Hindi, so the answer comes in Hindi", run: async function () {
     await T.startVoice();
