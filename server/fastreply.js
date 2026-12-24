@@ -104,7 +104,8 @@ function search(index, s) {
 function feature(d, s, label) {
   if (s.induction) return { en: "works on gas and induction", hi: "gas aur induction dono pe chalta hai" };
   const jars = d.specs?.["No of Jars"];
-  if (jars) return { en: `comes with ${jars.toLowerCase()}`, hi: `${jars.toLowerCase()} ke saath` };
+  // "No of Jars: 3 Jars" on a mixer; a rice cooker's "1" pot isn't a selling point ("comes with 1 jars").
+  if (jars && /mixer|grinder|juicer|blender|processor/i.test(`${label} ${d.category ?? ""}`) && !/^1\b/.test(String(jars).trim())) return { en: `comes with ${/jar/i.test(jars) ? jars.toLowerCase() : `${jars} jars`}`, hi: `${/jar/i.test(jars) ? jars.toLowerCase() : `${jars} jars`} ke saath` };
   const power = d.specs?.Power;
   if (power && /\d/.test(power) && ["mixer grinder", "induction cooktop", "electric kettle", "air fryer"].includes(label)) return { en: `runs at ${power.replace(/\s*watts?/i, "W")}`, hi: `${power.replace(/\s*watts?/i, "W")} ka` };
   const w = [d.warranty, ...(d.keyFeatures ?? [])].map((f) => String(f ?? "").match(/^(\d+)\s*years?\s*warranty$/i)).find(Boolean);

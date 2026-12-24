@@ -37,8 +37,8 @@ const STEP = {
 };
 const OBJECTION = {
   price: "Price is the worry. Respect it: offer the closest cheaper option that does the same job (or a smaller size), with the exact saving in rupees. If the first pick is worth the extra, say why in one line (warranty years, material that lasts).",
-  competitor: "They're comparing with another brand. Be fair and never run the other brand down: give two concrete things this Prestige product offers from its page (warranty years, spillage control, induction base, the service network on 080-46824000) and its current discount.",
-  doubt: "They have a doubt. Answer it with facts from the product page or the store pages (warranty, returns, delivery, cash on delivery), then bring them back to the pick.",
+  competitor: "They're comparing with another brand. Be fair and never run the other brand down: give two concrete things this Prestige product offers from its page (warranty years, spillage control, induction base, the service network on 080-46824000) and its current discount. Another store or site (Amazon, Flipkart, a shop): you don't know their prices or offers, so never say the price is the same, higher or lower there; say what buying here gives (straight from Prestige, the warranty, returns as the store's policy says, free delivery over ₹500, cash on delivery) and end with one short next step.",
+  doubt: "They have a doubt. Answer it with facts from the product page or the store pages (warranty, returns, delivery, cash on delivery), then bring them back to the pick. Never claim another store's or site's price or offer (Amazon, Flipkart): you don't know them.",
   think: "They want to think. No pressure: sum up their best pick in one line (name, price, discount) so it's easy to decide later, mention it stays here in the chat, and ask if anything is holding them back.",
 };
 

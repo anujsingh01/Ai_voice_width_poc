@@ -69,8 +69,11 @@ const watts = (d) => {
 };
 // How a product shows a material: in its name, Material spec or features. Some
 // hard anodised pages list "Stainless Steel" as the material, so the name wins.
+const UNCOATED = new Set(["stainless steel", "cast iron", "triply"]);
+const COATED = /non[- ]?stick|ceramic|ceraglide|granite|honeycomb|hexa ?magic|teflon|\bomega\b/i;
 const MATERIAL = {
-  "stainless steel": [/stainless|\bsteel\b/i, /hard[- ]?anodi|alumin/i],
+  // "Non-stick Stainless Steel Kadai" is coated: not what someone giving up non-stick asked for.
+  "stainless steel": [/stainless|\bsteel\b/i, /hard[- ]?anodi|alumin|non[- ]?stick|ceramic|honeycomb|hexa ?magic/i],
   aluminium: [/alumin/i],
   "hard anodised": [/hard[- ]?anodi/i],
   triply: [/tri[- ]?ply/i],
@@ -91,7 +94,7 @@ const buyable = (d) => d.inStock || (d.variants ?? []).some((v) => v.inStock);
 // Cooker spare parts (gaskets, separators) only show up
 // when the customer asks for a part, so "pressure cooker under 800" doesn't
 // come back as a list of gaskets.
-const PART_WORDS = /gasket|whistle|valve|spare|accessor|part|handle|lid|knob|jar|blade|burner cap|sealing|ring|filter/i;
+const PART_WORDS = /gasket|separator|whistle|valve|spare|accessor|part|handle|lid|knob|jar|blade|burner cap|sealing|ring|filter/i;
 const NONE = "No products match";
 const COOKER_PART = /gasket|cooker separator|spare/i; // categories of cooker spare parts
 // Kinds of product. When the words name one ("pressure cooker", "induction
@@ -100,7 +103,8 @@ const COOKER_PART = /gasket|cooker separator|spare/i; // categories of cooker sp
 const KINDS = ["pressure cooker", "induction cooktop", "gas stove", "mixer grinder", "wet grinder", "juicer mixer grinder", "air fryer", "rice cooker", "hand blender", "sandwich maker", "water purifier", "kettle", "toaster", "chimney", "kadai", "tawa", "fry pan", "otg", "oven", "juicer", "idli", "hob", "flask", "bottle", "lunch box", "casserole", "tope", "handi", "cookware set", "wok", "sauce pan", "iron", "vacuum cleaner", "dishwasher", "gasket", "whistle", "safety valve", "knife", "mop", "ladder", "dust bin", "gas lighter", "lighter", "cutter", "barbeque", "dispenser", "cooker separator", "separator"].map((k) => k.split(" "));
 const stem = (t) => t.replace(/(es|s)$/, "");
 function kindOf(query) {
-  const q = tokenize(query).map(stem).join(" ");
+  // An induction cooktop's "whistle counter" is a feature, not a cooker whistle.
+  const q = tokenize(query).map(stem).join(" ").replace(/\bwhistle (counter|count|counting)\b/g, "whistlecounter");
   // "gasket for pressure cooker" asks for the gasket: a part beats the product it fits.
   const part = (k) => PART_WORDS.test(k.join(" "));
   return KINDS.filter((k) => ` ${q} `.includes(` ${k.map(stem).join(" ")} `)).sort((a, b) => part(b) - part(a) || b.length - a.length)[0];
@@ -120,12 +124,22 @@ function searchWithFallbacks(index, input) {
   if (said && !input.size_litres && !PART_WORDS.test(query)) input.size_litres = Number(said[1]);
   let out = searchProducts(index, input);
   if (!out.startsWith(NONE)) return out;
+  // Exactly what they asked for, but sold out (the 5 L separator): that comes
+  // first, so the answer doesn't say the store has no such thing.
+  let soldOut = "";
+  if (input.in_stock_only !== false) {
+    const o = searchProducts(index, { ...input, in_stock_only: false, limit: 2 });
+    if (!o.startsWith(NONE)) soldOut = `NOTE: Exactly this is out of stock right now. Say so plainly, and offer the nearest in-stock option below if one fits, or our team's call back when it's back.\n${o}`;
+  }
+  const withSoldOut = (alt) => (soldOut ? `${soldOut}${alt ? `\n\n======\n\nNEAREST IN STOCK INSTEAD:\n${alt}` : ""}` : alt);
   const notes = [];
   let cur = input;
   const steps = [
     ["max_price", (i) => `Nothing matches at or under ₹${i.max_price}; the cheapest ones without that limit:`, (i) => ({ ...i, max_price: 0, sort: "price_low_to_high" })],
     ["size_litres", (i) => `Nothing matches in ${i.size_litres} L; the same products in the sizes there are:`, (i) => ({ ...i, size_litres: 0 })],
-    ["material", (i) => `Nothing matches in ${i.material}; the nearest matches in other materials:`, (i) => ({ ...i, material: "" })],
+    // Asked for steel or cast iron (often "no more non-stick"): the nearest other
+    // material is still an uncoated one; a non-stick tawa isn't "nearest".
+    ["material", (i) => `Nothing matches in ${i.material}; the nearest matches in other materials:`, (i) => ({ ...i, material: "", uncoated: i.uncoated || UNCOATED.has(i.material) })],
     ["induction", (i) => i.induction ? `Nothing like this works on induction. These are the nearest matches, and none of them is for induction (Base: Non Induction, or not stated): say so plainly, never say they work on induction:` : `Nothing matches as a non-induction model; the nearest matches:`, (i) => ({ ...i, induction: undefined })],
     ["min_price", () => `Nothing matches above that price; the nearest matches:`, (i) => ({ ...i, min_price: 0 })],
   ];
@@ -142,8 +156,9 @@ function searchWithFallbacks(index, input) {
       const other = searchProducts(index, { ...input, query: kind, size_litres: size, limit: 2, max_price: 0 });
       if (!other.startsWith(NONE)) out += `\n\n---\n\nOTHER MODELS IN ${size} L:\n${other}`;
     }
-    return `NOTE: ${notes.join(" ")}\n${out}`;
+    return withSoldOut(`NOTE: ${notes.join(" ")}\n${out}`);
   }
+  if (soldOut) return soldOut;
   if (input.in_stock_only !== false) {
     out = searchProducts(index, { ...cur, in_stock_only: false });
     if (!out.startsWith(NONE)) return `NOTE: ${[...notes, "None of these are in stock right now; out-of-stock matches:"].join(" ")}\n${out}`;
@@ -177,6 +192,19 @@ function sizeOf(d) {
 }
 
 const PACK_KINDS = /stove|hob|chimney|fryer|oven|mixer|grinder|kettle|cooktop|tawa|kadai|pan\b|cooker|iron|toaster|juicer|sandwich|blender|purifier/;
+// Two words side by side in the query that also stand side by side in product
+// titles, one of them not a generic word: "tadka pan", "milk pan", "biryani pot".
+let titleTokens;
+function titlePhraseHits(index, query) {
+  const q = tokenize(query).filter((t) => t !== "prestige" && !/^\d/.test(t));
+  const pairs = [];
+  for (let i = 0; i + 1 < q.length; i++) if (!(GENERIC.has(q[i]) && GENERIC.has(q[i + 1])) && !PAIR_SKIP.test(q[i]) && !PAIR_SKIP.test(q[i + 1])) pairs.push(` ${q[i]} ${q[i + 1]} `);
+  if (!pairs.length) return [];
+  titleTokens ??= new Map(index.docs.filter((d) => d.kind === "product").map((d) => [d, ` ${tokenize(d.title).join(" ")} `]));
+  const hits = [...titleTokens].filter(([, t]) => pairs.some((p) => t.includes(p))).map(([d]) => d);
+  return hits.length <= 40 ? hits : [];
+}
+const PAIR_SKIP = /^(with|and|for|the|a|of|in|on|to|small|big|large|medium|best|good|cheap|cheapest|new|black|white|silver|blue|red|steel|stainless|aluminium|non|stick|hard|anodised|plus|deluxe)$/;
 function searchProducts(index, input) {
   {
     const limit = Math.min(10, Math.max(1, Number(input.limit) || 6));
@@ -206,6 +234,11 @@ function searchProducts(index, input) {
     if (name.length && (!input.sort || input.sort === "relevance")) {
       named = index.docs.filter((d) => d.kind === "product" && name.every((t) => tokenize(d.title).includes(t)));
       named = found.filter((d) => named.includes(d)).concat(named.filter((d) => !found.includes(d)));
+    } else if (name.length) {
+      // Sorted ("PEC 4.0 chopper price", "cheapest Svachh cooker"): sorted among
+      // the model they named, not every cheaper product that shares a word.
+      const own = found.filter((d) => name.every((t) => tokenize(d.title).includes(t)));
+      if (own.some(buyable)) found = own;
     }
     if (input.category) {
       const want = String(input.category).toLowerCase();
@@ -225,13 +258,21 @@ function searchProducts(index, input) {
       // Named products follow the category too: "iron" in Irons isn't a cast iron kadai.
       named = named.filter((d) => inCategory(d, want) || namedInFull(d));
     }
+    // The kind of product the website writes in its titles ("tadka pan",
+    // "biryani pot", "grill pan") is found wherever the planner looked:
+    // "biryani pot" searched under Kadai said the store has none.
+    const typed = titlePhraseHits(index, query).filter((d) => !found.includes(d));
+    if (typed.length) found = [...typed, ...found];
     if (input.in_stock_only !== false) found = found.filter(buyable);
     if (named.length) {
       // "deluxe plus" written together beats "Deluxe Duo Plus".
-      const phrase = ` ${name.join(" ")} `;
-      const exact = named.filter((d) => ` ${tokenize(d.title).join(" ")} `.includes(phrase));
+      // Numbers count here: "PIC 31.0 V4" isn't the Swish V4.
+      const full = tokenize(query).filter((t) => !GENERIC.has(t));
+      const has = (p) => named.filter((d) => ` ${tokenize(d.title).join(" ")} `.includes(` ${p.join(" ")} `));
+      const exact = full.length > name.length && has(full).length ? has(full) : has(name);
       const loose = named.filter((d) => !exact.includes(d));
-      found = [...exact.filter(buyable), ...exact.filter((d) => !buyable(d)).slice(0, 2), ...loose.filter(buyable), ...found.filter((d) => !named.includes(d))];
+      const keep = input.in_stock_only === false ? () => true : buyable;
+      found = [...exact.filter(buyable), ...exact.filter((d) => !buyable(d)).slice(0, input.in_stock_only === false ? 10 : 2), ...loose.filter(keep), ...found.filter((d) => !named.includes(d))];
     }
     const kind = kindOf(query);
     if (kind) {
@@ -239,7 +280,10 @@ function searchProducts(index, input) {
       const part = PART_WORDS.test(kind.join(" "));
       const isKind = (d) => {
         if (part && !COOKER_PART.test(d.category ?? "")) return false;
-        return ` ${tokenize(`${d.title} ${d.category ?? ""}`).map(stem).join(" ")} `.includes(` ${kind.map(stem).join(" ")} `);
+        // A set is the kind only if it holds one: the store files a fry pan,
+        // kadai and sauce pan set under "Dosa Tawa".
+        const set = /\b\d+\s*-?\s*(pc|pcs|piece)s?\b|\bset\b/i.test(d.title) && !kind.includes("set");
+        return ` ${tokenize(set ? d.title : `${d.title} ${d.category ?? ""}`).map(stem).join(" ")} `.includes(` ${kind.map(stem).join(" ")} `);
       };
       // Products filed under that kind come before ones that only mention it.
       const want = ` ${kind.map(stem).join(" ")} `;
@@ -256,6 +300,7 @@ function searchProducts(index, input) {
       const [has, not] = MATERIAL[input.material];
       found = found.filter((d) => has.test(`${d.title} ${d.specs?.Material ?? ""} ${(d.keyFeatures ?? []).join(" ")}`) && !not?.test(d.title));
     }
+    if (input.uncoated) found = found.filter((d) => !COATED.test(d.title));
     if (input.size_litres) found = found.filter((d) => sizes(d).includes(Number(input.size_litres)));
     if (input.induction === true) found = found.filter(inductionOk);
     if (input.induction === false) found = found.filter((d) => !inductionOk(d));
@@ -316,6 +361,32 @@ function searchProducts(index, input) {
   }
 }
 
+// The store's own pages (FAQ, returns, payment modes, terms), scored on their
+// own: the general search filled its 40 places with products, so "order
+// tracking" found the payment page and "exchange tawa" found nothing.
+const POLICY_SAME = {
+  track: ["status", "my orders", "sms"], exchange: ["wrong", "return", "replacement"], swap: ["wrong", "return"],
+  register: ["registration", "qr"], registration: ["register", "qr"], distributor: ["dealer", "franchise", "branch"], dealer: ["distributor", "franchise"],
+  history: ["founded", "1955", "mission"], founded: ["1955", "history"], started: ["founded", "1955"], emi: ["bajaj", "tenure", "zero cost"],
+  installment: ["emi"], instalment: ["emi"], refund: ["return", "replacement"], cancel: ["cancellation"], spare: ["replacement of parts", "service center"],
+  part: ["replacement of parts"], service: ["service center", "service centre"], abroad: ["international"], dubai: ["international"], usa: ["international"],
+  loyalty: ["points", "rewards"], reward: ["loyalty", "points"], cod: ["cash on delivery"], upi: ["upi", "pay later"], tawa: ["tava"], tava: ["tawa"],
+  voucher: ["gift voucher", "vouchergram"], offer: ["offers", "clubbed"], combine: ["clubbed", "combined"], price: ["selling price", "mrp"],
+};
+const POLICY_SKIP = new Set(["the", "a", "an", "of", "for", "to", "and", "or", "on", "in", "my", "i", "is", "it", "how", "what", "can", "do", "does", "policy", "prestige", "ttk", "product", "products", "order"]);
+const pstem = (t) => t.replace(/(ations?|ing|ed|es|s)$/, "");
+function policyPages(index, topic) {
+  const pages = index.docs.filter((d) => d.kind !== "product");
+  const text = (d) => ` ${`${d.title} ${d.description ?? d.text ?? ""}`.toLowerCase().replace(/[^a-z0-9₹ ]+/g, " ")} `;
+  const words = tokenize(topic).filter((t) => !POLICY_SKIP.has(t));
+  const terms = [...new Set(words.flatMap((w) => [pstem(w), ...(POLICY_SAME[w] ?? POLICY_SAME[pstem(w)] ?? [])]))].filter((t) => t.length > 1);
+  if (!terms.length) return [];
+  const hit = (d, t) => (t.includes(" ") ? text(d).includes(` ${t} `) : new RegExp(`\\b${t}`).test(text(d)));
+  const df = new Map(terms.map((t) => [t, pages.filter((d) => hit(d, t)).length]));
+  const scored = pages.map((d) => [d, terms.reduce((s, t) => s + (hit(d, t) ? Math.log(1 + pages.length / (1 + df.get(t))) : 0), 0)]);
+  return scored.filter(([, sc]) => sc > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([d]) => d);
+}
+
 export function runTool(index, name, input = {}) {
   if (name === "search_products") return searchWithFallbacks(index, input);
   if (name === "get_product") {
@@ -323,7 +394,7 @@ export function runTool(index, name, input = {}) {
     return d ? formatDoc(d, { care: true, warranty: true, size: true }) : "No product with that URL. Use a URL from a search result.";
   }
   if (name === "store_policy") {
-    const pages = index.search(String(input.topic ?? ""), 40, String(input.topic ?? "")).filter((d) => d.kind !== "product").slice(0, 2);
+    const pages = policyPages(index, String(input.topic ?? ""));
     return pages.length ? pages.map((d) => formatDoc(d)).join("\n\n---\n\n") : "No store page covers that. Say you don't have that detail right now, offer to have our team get back to them (ask for their phone number or email), and give the customer-care contact.";
   }
   return `Unknown tool ${name}.`;

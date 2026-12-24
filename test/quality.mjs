@@ -52,7 +52,9 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   if (sell && !GREETING.test(turn) && !LEAVING.test(turn)) {
     // A product card under the reply shows the product too (the widget adds one for a product named without a link).
     const recommends = voice ? /₹|rupees?|rupaye|rupay|रुपये|रुपए/i.test(reply) : /\]\(https:\/\/shop\.ttkprestige\.com\/[^)]+\)/.test(reply) || cards.some((u) => byUrl.has(u.split("#")[0]));
-    if (!recommends) flags.push("sales: no product recommended");
+    // "Prestige doesn't make dishwashers": an honest no needs no product.
+    const notSold = /\b(do(?:es)?n't|do not|does not) (?:actually |currently |really )?(make|sell|have|carry|stock)\b|\bwe don't have\b|\bnot something (we|I) (sell|carry)\b|\bnahi (milta|bechte|hai)\b/i.test(reply);
+    if (!recommends && !notSold) flags.push("sales: no product recommended");
     const end = reply.trim().split(/(?<=[.!?।])\s+/).slice(-2).join(" ");
     if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए/i.test(end)) flags.push("sales: no next step at the end");
   }
@@ -199,6 +201,8 @@ for (const [i, q] of questions.entries()) {
   // Sales engine: never ask again what the shopper already said, and close
   // the sale (point to Add to cart) when they say they'll buy.
   const lastReply = replies.at(-1);
+  // A price spelled out in Hindi words ("दस हज़ार आठ सौ सत्तर") can't be checked and came out wrong.
+  for (const r of replies) if (/(हज़ार|हजार)/.test(r.reply) && /(रुपये|रुपए|रुपया)/.test(r.reply)) r.flags.push("price in Hindi words (write digits)");
   if (q.noReask && /how many (people|members|of you)|kitne log|gas or induction|induction or gas|gas ya induction|what('s| is) your budget/i.test(lastReply.reply)) lastReply.flags.push("sales: asked again what the shopper already said");
   if (q.close && !/cart|कार्ट|card (pe|par) tap|tap .{0,20}card|add kar/i.test(lastReply.reply)) lastReply.flags.push("sales: didn't close (no Add to cart) when they said they'd buy");
   // The same question again and again while they don't answer it: a form, not a person.

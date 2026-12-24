@@ -45,6 +45,9 @@ const MATERIALS = [
 const WORDS_FOR_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, saat: 7 };
 const PEOPLE = /\b(?:for|family of|we are|hum|ham)?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|ek|do|teen|chaar|char|paanch|panch|chhe|chhah|saat)\s*(?:people|persons?|members?|log|logon|logo)\b/;
 const SIZE = /\b(\d{1,2}(?:\.\d)?)\s*-?\s*(?:l|ltr|ltrs|litre|litres|liter|liters)\b/;
+// "teen litre", "five litre": the size in words, as a number.
+const SIZE_WORDS = new RegExp(`\\b(${Object.keys(WORDS_FOR_NUMBERS).join("|")})\\s*-?\\s*(ltrs?|litres?|liters?)\\b`, "g");
+const sizeInDigits = (t) => t.replace(SIZE_WORDS, (m, w, u) => `${WORDS_FOR_NUMBERS[w]} ${u}`);
 const CM = /\b(\d{2})\s*-?\s*cm\b/;
 const WATTS = /\b(\d{3,4})\s*-?\s*(?:w|watt|watts)\b/;
 const BURNERS = /\b([2-5]|two|three|four|five)\s*-?\s*burners?\b/;
@@ -70,7 +73,7 @@ const JOINERS = new Set("for of with a an the my our under below within and or b
 
 // The needs a message states, from any user turn.
 export function needsIn(text) {
-  const t = ` ${text.toLowerCase()} `;
+  const t = ` ${sizeInDigits(text.toLowerCase())} `;
   const n = {};
   const p = t.match(PEOPLE);
   if (p) n.people = WORDS_FOR_NUMBERS[p[1]] ?? Number(p[1]);
@@ -127,7 +130,7 @@ export function fastPlan(userTurns, { spoken = "", lastReply = "" } = {}) {
   if (spoken && !/^(english|hindi)$/i.test(spoken)) return null; // the rules speak English and Hinglish only
   if (/[^\x00-\x7F₹]/.test(latest)) return null; // another script
   // Punctuation goes, but not the point in "7.5 litre".
-  const text = latest.toLowerCase().replace(/[?!,]+|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim();
+  const text = sizeInDigits(latest.toLowerCase().replace(/[?!,]+|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim());
   const last = String(lastReply).trim();
 
   // They've decided, right after a fast reply: the closing reply (fastreply.js).

@@ -82,6 +82,20 @@ export function parsePlan(text) {
 
 // Runs the plan. Returns the text block for the answering model and the
 // products it contains (for the reply's cards).
+let titleWords, textWords;
+function rareTitleWords(index, text) {
+  if (!titleWords) {
+    titleWords = new Map();
+    textWords = new Map();
+    for (const d of index.docs) if (d.kind === "product") {
+      for (const w of new Set(d.title.toLowerCase().match(/[a-z]{5,}/g) ?? [])) titleWords.set(w, (titleWords.get(w) ?? 0) + 1);
+      for (const w of new Set(`${(d.keyFeatures ?? []).join(" ")} ${d.description ?? ""}`.toLowerCase().match(/[a-z]{5,}/g) ?? [])) textWords.set(w, (textWords.get(w) ?? 0) + 1);
+    }
+  }
+  // Rare in product names and not a feature many products mention ("chutney").
+  return [...new Set(String(text).toLowerCase().match(/[a-z]{5,}/g) ?? [])].filter((w) => (titleWords.get(w) ?? 0) >= 1 && titleWords.get(w) <= 12 && (textWords.get(w) ?? 0) <= 25 && !RARE_SKIP.has(w));
+}
+const RARE_SKIP = new Set(["small", "large", "medium", "black", "white", "silver", "orange", "green", "yellow", "brown", "daily", "family", "people", "kitchen", "house", "gift", "under", "budget", "cheap", "something", "would", "which", "about", "there", "their", "please", "thanks", "chahiye", "mujhe", "kaunsa", "accha", "achha", "wala", "batao", "dikhao", "litre", "litres", "steel", "glass", "stove"]);
 export function runPlan(index, plan, latest = "") {
   const parts = [];
   // Cheapest, or the price of a kind of product ("kettle price?"), where the
@@ -89,6 +103,11 @@ export function runPlan(index, plan, latest = "") {
   const wantsCheapest = /cheap|lowest|sasta|sasti|kam (daam|price)|least expensive|expensive|costly|mehe?nga|budget kam|सस्ता|महंगा|\bprice\b|\bkitne ka\b|\bkitna\b|\brate\b|\bdaam\b|कीमत/i.test(latest);
   const wantsOffers = /offer|deal|discount|sale\b|chhoot|chhut|chut\b|chhūt|छूट|ऑफर|डील|सेल|बचत|saving|off\b/i.test(latest);
   const wantsPower = /powerful|strongest|most power|high power|heavy[- ]duty|electricity|energy|bijli|power sav|low power|less power|kam power|kam bijli/i.test(latest);
+  // A word of theirs that only a few products carry in their names ("dhokla",
+  // "paniyaram"), dropped by the planner ("dhokla" became "idli cooker"): searched as they said it.
+  const asked = plan.searches.map((x) => String(x?.query ?? "").toLowerCase()).join(" ");
+  const rare = rareTitleWords(index, latest).filter((w) => !asked.includes(w));
+  if (rare.length && plan.searches.length < 3 && !plan.focus && !plan.contact && !plan.ready && plan.stage !== "service") plan = { ...plan, searches: [...plan.searches, { query: rare.slice(0, 2).join(" ") }] };
   for (let s of plan.searches) {
     if (!s || typeof s.query !== "string" || (!s.query.trim() && s.sort !== "discount_high_to_low" && s.sort !== "newest")) continue;
     s = { ...s };
@@ -111,6 +130,14 @@ export function runPlan(index, plan, latest = "") {
     const found = runTool(index, "search_products", input); // relaxes empty searches itself (tools.js)
     parts.push(`SEARCH "${s.query}"${filters ? ` (${filters})` : ""}:\n${found}`);
   }
-  if (plan.policy) parts.push(`STORE PAGES on "${plan.policy}":\n${runTool(index, "store_policy", { topic: plan.policy })}`);
+  // The planner's topic is often one word ("payment"); the customer's own words
+  // find the right part of the page ("gift voucher and the rest cash on delivery").
+  // With no product search at all ("who started Prestige?"), the store's pages are looked up anyway.
+  const storeWords = /\b(emi|installments?|cash on delivery|cod|upi|pay later|delivery|shipping|returns?|refund|exchange|cancel\w*|warranty claim|register\w*)\b/i.test(latest);
+  const topic = plan.policy ? `${plan.policy} ${latest}` : ((!plan.searches.length && !plan.focus) || storeWords) && !plan.contact && latest.trim() ? latest : "";
+  if (topic) {
+    const pages = runTool(index, "store_policy", { topic });
+    if (plan.policy || !pages.startsWith("No store page")) parts.push(`STORE PAGES on "${plan.policy || latest}":\n${pages}`);
+  }
   return parts.join("\n\n======\n\n");
 }

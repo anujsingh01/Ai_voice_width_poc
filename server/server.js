@@ -172,7 +172,7 @@ Store terms you may use when they're ready to buy, exactly as the store's own pa
 The store's product categories (product count): ${categoryList(index)}`;
 
 const VOICE_NOTE =
-  "The customer is talking with you by voice, like a phone call, and your reply is read aloud. Talk the way people actually talk on a call: short turns of 1-2 sentences and under about 50 words in all, natural and warm, then let them speak - don't read out a paragraph. If there's more to say, say the most useful part and offer the rest ('want the details?'). No markdown, lists, links, URLs, emojis or symbols. Write sizes and prices as digits, like '5 litre' and '2,030 rupees': the voice reads digits correctly in English and Hindi, while spelled-out Hinglish numbers come out garbled. You can mention they'll see the product in the chat. When you offer a call back, ask for their phone number (an email is hard to say aloud). Say product names in English letters exactly as the store writes them (\"Prestige Nakshatra Plus\"), even in a Hindi or Tamil reply, so the product's card appears.";
+  "The customer is talking with you by voice, like a phone call, and your reply is read aloud. Talk the way people actually talk on a call: short turns of 1-2 sentences and under about 50 words in all, natural and warm, then let them speak - don't read out a paragraph. If there's more to say, say the most useful part and offer the rest ('want the details?'). No markdown, lists, links, URLs, emojis or symbols. Write sizes and prices as digits, like '5 litre' and '2,030 rupees', in Devanagari too ('11,870 रुपये', never 'ग्यारह हज़ार...'): the voice reads digits correctly in English and Hindi, while spelled-out numbers come out garbled or wrong. You can mention they'll see the product in the chat. When you offer a call back, ask for their phone number (an email is hard to say aloud). Say product names in English letters exactly as the store writes them (\"Prestige Nakshatra Plus\"), even in a Hindi or Tamil reply, so the product's card appears.";
 
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
@@ -399,7 +399,7 @@ async function handleChat(req, res) {
   // not a fresh answer that once said tapping Add to cart places the order.
   const closing = focusDoc && !callbackTurn && !longTalk ? fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply }) : null;
   info.callback = callbackTurn;
-  const plan = closing?.ready ? closing : callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : refining ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : focusDoc ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
+  const plan = closing?.ready ? closing : callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : refining ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : focusDoc ? { done: true, searches: [], policy: STORE_TOPIC.exec(asked)?.[0] ?? "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   info.stage = plan?.stage;
   // Voice turns sent at a pause: first say whether the customer has finished.
@@ -443,6 +443,10 @@ async function handleChat(req, res) {
   // Gas only: every cookware search leaves out what works on induction, and
   // when the planner ran none ("don't suggest induction ones"), the last
   // product they asked for is searched again that way. Not left to memory.
+  // "Kadai, gas par": they cook on gas, which nearly everything suits. The
+  // planner's "not induction" hid the kadais that work on both and the answer
+  // called the kadai out of stock. Only a customer who rules induction out gets that filter.
+  if (!gasOnly && plan?.searches) plan.searches = plan.searches.map((x) => (x?.induction === false ? (({ induction, ...rest }) => rest)(x) : x));
   if (gasOnly && plan && !plan.focus && !plan.contact) {
     // By words, not category: the gas-only tawas sit under "Non-stick", not "Roti tawa".
     plan.searches = plan.searches.map((x) => (x && COOKWARE_SEARCH.test(`${x.query} ${x.category ?? ""}`) ? { ...x, category: undefined, induction: false } : x));
@@ -513,7 +517,8 @@ async function handleChat(req, res) {
     const guess = index.compare(last.content, 4) ?? index.search(query, 4, last.content);
     found = guess.map((d) => formatDoc(d, wantsDetail(last.content))).join("\n\n---\n\n");
   }
-  if (focusDoc) found = `THE PRODUCT THEY MEAN (the one you recommended last):\n${formatDoc(focusDoc, { care: true, warranty: true, size: true })}`;
+  // The store's page they asked about ("can I pay for this on EMI?") stays with it.
+  if (focusDoc) found = `THE PRODUCT THEY MEAN (the one you recommended last):\n${formatDoc(focusDoc, { care: true, warranty: true, size: true })}${/^STORE PAGES/m.test(found ?? "") ? `\n\n======\n\n${found.slice(found.search(/^STORE PAGES/m))}` : ""}`;
   if (refining) found = `THE PRODUCTS YOU JUST SHOWED THEM (they're asking about these; answer only from them):\n\n${shownDocs.map((d) => formatDoc(d)).join("\n\n---\n\n")}`;
   // Gas only, in a material where nothing is gas-only: say what's true ("we
   // sell cast iron tawas; none is gas-only"), so the reply never claims we
@@ -596,7 +601,9 @@ async function handleChat(req, res) {
       ...(focusDoc ? [{ type: "text", text: `(They're asking about the product you recommended last, ${focusDoc.title}${body.mode === "voice" ? "" : `; when you name it, write it as the link [${focusDoc.title.split(/\s[|–-]\s|,|\(/)[0].trim()}](${focusDoc.url})`}. Answer about this product, from its page above; don't switch to another product unless they ask for alternatives. You can't add it to their cart: end with a question about it, or "tap Add to cart on the card if it suits you".)` }] : []),
       ...(english ? [{ type: "text", text: `(This message is in English, though the chat so far was in ${Chosen || spoken[0].toUpperCase() + spoken.slice(1)}. Reply in English, in English letters only; no Devanagari or other scripts.)` }] : []),
       ...(Chosen && !english ? [{ type: "text", text: Chosen === "English" ? "(The customer chose English for this chat. Reply in English.)" : `(The customer chose ${Chosen} for this chat. Reply in ${Chosen}, in its own script; keep product names in English letters. What they said may have been written down from their voice and misspelt.)` }] : []),
-      ...(!Chosen && wrote ? [{ type: "text", text: `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
+      ...(!Chosen && wrote ? [{ type: "text", text: wrote === "Devanagari" && marathiText(asked)
+        ? "(The customer wrote in Marathi, in Devanagari script. Reply in Marathi (आहे, हवा, साठी, घ्या), not Hindi (है, चाहिए, के लिए), in Devanagari; keep product names in English letters.)"
+        : `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
       // English letters (English or Hinglish): replies sometimes slipped into Devanagari ("Bढ़िया").
       ...(!Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage ? [{ type: "text", text: hinglishText(asked)
         ? "(The customer wrote in Hinglish: Hindi in English letters. Reply in Hinglish the same way, Hindi sentences in English letters (\"Do logon ke liye 3 litre sahi rahega...\"), not in English and not in Devanagari; keep product names as the store writes them.)"
@@ -795,7 +802,10 @@ function linkFixer(seen, latin = false) {
         const good = fix(url, held.slice(1));
         if (good !== url) console.warn(`Link ${good ? "repaired" : "dropped"}: ${url}${good ? ` -> ${good}` : ""}`);
         // No real page: keep the words, drop the link.
-        out += good ? `${held}](${good})` : held.slice(1);
+        // "[this link](url)", "[here](url)": the product's own name instead.
+        const vague = /^\[\s*(this link|link|here|click here|this|this one|this product)\s*$/i.test(held);
+        const named = good && vague && index.product(good.split("#")[0]);
+        out += good ? `${named ? `[${named.title.split(/\s+[|(]|,\s/)[0].trim()}` : held}](${good})` : held.slice(1);
         held = "";
       }
     }
@@ -849,6 +859,8 @@ export function oneName(text) {
 export function tidyCart(text) {
   // Offering to add it themselves, with or without the word "cart" ("Want me to add this one, or...").
   text = text
+    .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?(?:tap|press|click|hit) (?:on )?add to cart(?: for (?:you|it|this one|this))*,?\s+or\s+/gi, "Tap Add to cart on the card if it suits you, or ")
+    .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?(?:tap|press|click|hit) (?:on )?add to cart(?: for (?:you|it|this one|this))*\s*\?/gi, "Tap Add to cart on the card if it suits you.")
     .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?add (?:it|this|this one|that one)(?: for you| to (?:your|the) cart)?,?\s+or\s+/gi, "Tap Add to cart on the card if it suits you, or ")
     .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?add (?:it|this|this one|that one)(?: for you| to (?:your|the) cart)?\s*\?/gi, "Tap Add to cart on the card if it suits you.");
   return text.replace(/[^.!?।]*?(?:cart|कार्ट)[^.!?।]*[.!?।]?/gi, (s) => s
@@ -916,6 +928,13 @@ const WANTS_OTHER = /\b(other|another|different|alternatives?|cheaper|costlier|e
 
 // The Indian script a message is mostly written in ("Malayalam"), or "".
 const SCRIPT_NAMES = [["Devanagari", /[\u0900-\u097F]/g], ["Bengali", /[\u0980-\u09FF]/g], ["Gujarati", /[\u0A80-\u0AFF]/g], ["Tamil", /[\u0B80-\u0BFF]/g], ["Telugu", /[\u0C00-\u0C7F]/g], ["Kannada", /[\u0C80-\u0CFF]/g], ["Malayalam", /[\u0D00-\u0D7F]/g]];
+// Marathi and Hindi share Devanagari; these everyday Marathi words aren't Hindi.
+const MARATHI = /(^|[\s,.?!])(आहे|आहेत|आहात|हवा|हवी|हवे|पाहिजे|मला|आम्हाला|तुम्हाला|आणि|नाही|काय|किती|कोणता|कोणती|कोणते|घ्यावा|घ्यावी|घ्यावे|सांगा|दाखवा|चांगला|चांगली|साठी|लोकांसाठी|माझ्या|आमच्या|करू|का\?)(?=$|[\s,.?!])/g;
+export function marathiText(text) {
+  return (String(text).match(MARATHI) ?? []).length >= 1 && !/(^|\s)(है|हैं|चाहिए|मुझे|के लिए|कौन सा|कितने|कितना)(\s|$|\?)/.test(String(text));
+}
+// "Can I pay for this on EMI?" about the product shown: its page, and the store's page on that.
+const STORE_TOPIC = /\b(emi|installments?|instalments?|cash on delivery|cod|upi|pay later|payment|delivery|shipping|return|refund|exchange|cancel\w*|warranty registration|register\w* (?:for|the) warranty)\b/i;
 function scriptOf(text) {
   const t = String(text).replace(/^\(The customer has this product page open:[^\n]*\n/, "");
   const [name, n] = SCRIPT_NAMES.map(([k, re]) => [k, (t.match(re) ?? []).length]).sort((a, b) => b[1] - a[1])[0];
@@ -1037,7 +1056,10 @@ function cardTrailer(reply, docs, question = "", fallback = null, list = false) 
     if (!byKey.has(k) || better(f, byKey.get(k))) byKey.set(k, f);
   }
   const cap = list?.n || LIST_MAX;
-  let kept = [...byKey.values()].sort((a, b) => a.at - b.at).slice(0, list ? cap : 3);
+  // Products the reply links (recommends) come before ones it only names in
+  // passing ("saves you ₹1,690 over the Crysta Chef"): the first card is the
+  // one "I'll take it" means, and the widget sends it back.
+  let kept = [...byKey.values()].sort((a, b) => (list ? 0 : b.linked - a.linked) || a.at - b.at).slice(0, list ? cap : 3);
   // A list: the reply names a few; the rest of the in-stock results of the
   // same kind, in the price range asked, fill the cards, one per model, cheapest first.
   if (list) {
