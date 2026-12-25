@@ -1,0 +1,7 @@
+[
+  {"id": "pr-gst", "mode": "voice", "turns": ["how much GST do I pay on the Prestige Svachh 5 litre cooker?"]},
+  {"id": "pr-final", "mode": "voice", "turns": ["I want the Nakshatra Plus 5 litre cooker", "what is the final price after discount and taxes?"]},
+  {"id": "pr-discount", "mode": "voice", "turns": ["what discount is there on the Prestige Iris mixer grinder?"]},
+  {"id": "pr-gst-text", "turns": ["Is GST extra on the Prestige electric kettle 1.7 litre?"]},
+  {"id": "pr-hinglish", "mode": "voice", "spoken": "hindi", "turns": ["Svachh 5 litre ka final price kitna hai, GST lagake?"]}
+]

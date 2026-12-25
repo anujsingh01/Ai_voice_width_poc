@@ -1,0 +1,12 @@
+[
+  {"id": "la-hindi-speech", "mode": "voice", "spoken": "hindi", "turns": ["मुझे प्रेशर कुकर चाहिए", "पांच लीटर"]},
+  {"id": "la-hinglish-latin", "mode": "voice", "spoken": "hindi", "turns": ["mujhe mixer grinder chahiye", "750 watt"]},
+  {"id": "la-accent-english", "mode": "voice", "spoken": "hindi", "turns": ["I want a mixer grinder for my kitchen", "under five thousand"]},
+  {"id": "la-english-devanagari", "mode": "voice", "spoken": "hindi", "turns": ["आई वांट इलेक्ट्रिक केटल प्लीज़"]},
+  {"id": "la-haan-english", "mode": "voice", "spoken": ["english", "hindi"], "turns": ["I need a chimney for my kitchen", "haan 60 cm"]},
+  {"id": "la-short-hinglish", "mode": "voice", "spoken": ["hindi", ""], "turns": ["dosa tawa batao", "yes"]},
+  {"id": "la-ask-english", "mode": "voice", "spoken": "hindi", "turns": ["mujhe cooker chahiye", "English mein bolo please", "5 litre"]},
+  {"id": "la-ask-hindi-text", "turns": ["I need a gas stove", "Hindi mein batao"]},
+  {"id": "la-menu-hindi", "lang": "hindi", "turns": ["कढ़ाई चाहिए"]},
+  {"id": "la-marathi-voice", "mode": "voice", "spoken": "marathi", "turns": ["मला तीन बर्नरचा गॅस स्टोव्ह हवा आहे"]}
+]

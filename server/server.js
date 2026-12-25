@@ -135,6 +135,7 @@ Talk the way the best AI assistant would talk with someone, and the way a warm, 
 - You're a salesperson, so when they're shopping or asking about products, recommend at least one specific product from the store with its price and link, and say in kitchen terms why it suits them. Small talk, complaints and policy questions don't need one.
 - When what they asked for isn't available (another brand, a model or size the store doesn't have, out of stock, something Prestige doesn't sell), say so in a few words, then in the same reply recommend the closest product from the store results that does the same job and why it's a good choice for them ("We don't have microwaves, but for reheating and baking the Prestige ... OTG at ₹... is a great pick"). Never stop at "we don't have it", and never offer to look for it instead of showing it. Only for things unrelated to a kitchen (a fridge, a TV) just say it's not something Prestige makes and mention what you can help with.
 - The offer is the discount shown on the product (sale price vs MRP): mention it when you recommend something ("₹3,345, that's 30% off the ₹4,780 MRP"), and when two options are close, point out the better deal. That is the only offer you know about: never invent coupons, bank offers, sales, free gifts or deadlines.
+- Prices include GST: every product page says "inclusive of taxes". Never add GST or any tax on top, and never work out a tax amount. Asked about GST, tax or the final price, say the price shown is what they pay, GST included (for example "₹3,260, GST included, so that's the final price"); the discount is already taken off. Any delivery charge shows at checkout: say so only if they ask about delivery.
 - Don't force a formula beyond that: ask a question when you're actually curious or need it to help them; suggest an add-on only when it would truly be useful. Vary how you start and end.
 - Keep turns conversational: usually 2-4 sentences and never more than about 80 words, like a chat message from a person on their phone. Don't dump everything at once; say the most useful thing and let the conversation carry the rest. Only a comparison or a list they asked for may run to about 120 words.
 - Every store product you name gets its price and a markdown link from the store results, woven into the sentence ("the [Prestige Svachh 5 L](url) at ₹2,215"), in every language, Hindi and Hinglish included; never a bare URL or a bold name without its link, and never type a link from memory.
@@ -177,7 +178,7 @@ const VOICE_NOTE =
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
 const REMINDER = "(Reply rules: answer this latest message in the script they wrote it in: Malayalam script gets Malayalam script, Tamil gets Tamil, Devanagari gets Devanagari, and English letters (Hinglish too) get English letters, never another script. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step, last (a question goes at the very end, never first with more after it): a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Add to cart only puts it in their cart; never say it confirms or places the order (not \"order confirm ho jayega\", \"order ho jayega\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before. If you've already asked something twice and they still haven't said (gas or induction?), don't ask it again: recommend what suits both and say so in a few words.)";
-const REMINDER_VOICE = "(Reply rules: answer this latest message. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step, last (a question goes at the very end, never first with more after it): a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Add to cart only puts it in their cart; never say it confirms or places the order (not \"order confirm ho jayega\", \"order ho jayega\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before. If you've already asked something twice and they still haven't said (gas or induction?), don't ask it again: recommend what suits both and say so in a few words.)";
+const REMINDER_VOICE = "(Reply rules: answer this latest message. Every number as digits, in every language and script (\"960 रुपये\", \"1.7 लीटर\", \"40%\"), never spelled out in words, and never correct yourself mid-reply. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step, last (a question goes at the very end, never first with more after it): a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Add to cart only puts it in their cart; never say it confirms or places the order (not \"order confirm ho jayega\", \"order ho jayega\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before. If you've already asked something twice and they still haven't said (gas or induction?), don't ask it again: recommend what suits both and say so in a few words.)";
 
 const hits = new Map();
 function rateLimited(ip, bucket = "chat", perMinute = 20) {
@@ -279,15 +280,18 @@ async function handleChat(req, res) {
   const spoken = typeof body.spoken === "string" && /^[a-z ]{2,20}$/i.test(body.spoken) && !/^english$/i.test(body.spoken) ? body.spoken.toLowerCase() : "";
   // The language the customer picked in the widget, if any: it wins.
   const chosen = ["english", "hindi", "bengali", "tamil", "telugu", "marathi", "gujarati", "kannada", "malayalam"].includes(body.lang) ? body.lang : "";
-  const Chosen = chosen && chosen[0].toUpperCase() + chosen.slice(1);
-  // The script the customer typed in: a Malayalam question with English
-  // product words ("electric iron") was sometimes answered in Manglish.
-  const wrote = !spoken && scriptOf(last.content);
+  // "पांच लीटर" after "how many people?" was read as five people: a number said
+  // in words before a unit becomes digits ("5 लीटर"), as Scribe writes most numbers.
+  if (typeof last.content === "string") last.content = digitsBeforeUnits(last.content);
   let asked = last.content; // the customer's own words, before the page note below
-  // "Talk to me in Tamil" typed in English letters: their choice of language wins.
-  const namedLanguage = messages.some((m) => m.role === "user" && /\b(hindi|tamil|telugu|bengali|bangla|marathi|gujarati|kannada|malayalam|english)\b/i.test(String(m.content)));
-  // Hindi picked (or heard), but this message is plainly English: answer in English.
-  const english = ((chosen && chosen !== "english") || spoken) && plainEnglish(asked);
+  // The language to answer in, from their words (replyLanguage): Hindi speech gets Hinglish in English letters.
+  const voiceTurn = body.mode === "voice";
+  const lang = replyLanguage(messages, { chosen, spoken, voice: voiceTurn });
+  const latinReply = lang === "english" || lang === "hinglish";
+  // The widget opens its listener in this language for the next turn, so
+  // "umm" or "a" in an English chat is written down in English.
+  res.setHeader("X-Reply-Lang", lang);
+  res.setHeader("Access-Control-Expose-Headers", "X-Reply-Lang");
   const page = typeof body.page === "string" ? index.product(body.page.split(/[?#]/)[0]) : null;
   const pageNote = page?.kind === "product" ? `(The customer has this product page open: ${page.title}, ${page.url}. If you have already recommended another product, "this" / "yeh" / "isme" means the one you recommended last, not this page's product.)` : "";
   if (pageNote) last.content = `${pageNote}\n${last.content}`;
@@ -310,7 +314,7 @@ async function handleChat(req, res) {
       try {
         review.record({
           visitor: body.visitor, test: tester || isLocal(req) && /test/i.test(String(body.visitor)), mode: body.mode === "voice" ? "voice" : "text",
-          lang: chosen || spoken || wrote || "", page: page?.url, device: deviceOf(req.headers["user-agent"]), messages, asked, raw: Buffer.concat(sent).toString(),
+          lang, page: page?.url, device: deviceOf(req.headers["user-agent"]), messages, asked, raw: Buffer.concat(sent).toString(),
           firstMs: firstAt ? firstAt - t0 : null, totalMs: Date.now() - t0, info,
         });
       } catch (err) {
@@ -390,7 +394,7 @@ async function handleChat(req, res) {
   const focusDoc = !wantsList && focused?.kind === "product" && (!named || `${focused.title} ${focused.category}`.toLowerCase().includes(named.label.split(" ").at(-1))) ? focused : null;
   const userText = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
   const gasOnly = gasOnlyIn(messages.filter((m) => m.role === "user").map((m) => String(m.content)));
-  const fast = callbackTurn || focusDoc || gasOnly || longTalk || wantsList || process.env.FAST_LANE === "off" || (chosen && chosen !== "english" && !english) ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
+  const fast = callbackTurn || focusDoc || gasOnly || longTalk || wantsList || process.env.FAST_LANE === "off" || !latinReply ? null : fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply });
   // Asked "gas or induction?" twice already and not answered: a person stops asking.
   const STOVE_Q = /\bgas\b[^.?!।]{0,30}\b(or|ya)\b[^.?!।]{0,15}\binduction\b|\binduction\b[^.?!।]{0,30}\b(or|ya)\b[^.?!।]{0,15}\bgas\b/i;
   const askedStoveTwice = !/\b(gas|induction|stove|chulha)\b/i.test(userText) && messages.filter((m) => m.role === "assistant" && String(m.content).split(/(?<=[.!?।])\s+/).some((x) => /\?\s*$/.test(x) && STOVE_Q.test(x))).length >= 2;
@@ -432,7 +436,7 @@ async function handleChat(req, res) {
   if (!gate.internal) verify.count({ ...who, phone: gate.phone });
   let contactNote = "";
   if (callbackTurn && (contact.phone || contact.email)) {
-    callbacks.save({ visitor, phone: contact.phone, email: contact.email, messages, lang: chosen || spoken || wrote || "", page: page?.url ?? "", mode: body.mode });
+    callbacks.save({ visitor, phone: contact.phone, email: contact.email, messages, lang, page: page?.url ?? "", mode: body.mode });
     const what = contact.phone ? `phone number (${callbacks.showPhone(contact.phone)})` : `email (${contact.email})`;
     contactNote = `(The customer just gave their ${what} for a call back. It is saved for the Prestige team, and someone will get back to them about what they asked. Reply in one or two short sentences: thank them, read the ${contact.phone ? "number" : "email"} back so they can check it${contact.phone ? (body.mode === "voice" ? `, digit by digit: "${callbacks.sayPhone(contact.phone)}"` : ` as ${callbacks.showPhone(contact.phone)}`) : ""}, and say someone from our team will get back to them; don't promise a time or a channel. If what they want help with isn't clear from the chat, ask what it's about; otherwise ask if there's anything else you can help with meanwhile. No product recommendation in this reply.)`;
   } else if (!callbackTurn && callbacks.asksCallback(asked) && !contact.partial) {
@@ -443,6 +447,11 @@ async function handleChat(req, res) {
   // Gas only: every cookware search leaves out what works on induction, and
   // when the planner ran none ("don't suggest induction ones"), the last
   // product they asked for is searched again that way. Not left to memory.
+  // "I want to stop using non stick", then "and for dosa?": the planner forgets
+  // by the third turn and searched plain "dosa tawa". Kept for the whole chat.
+  const userSaid = messages.filter((m) => m.role === "user").map((m) => String(m.content)).join(" \n ");
+  const noCoating = NO_COATING.test(userSaid) && !/\b(ok(ay)?|fine|chalega|theek)\b[^.\n]{0,20}non[- ]?stick/i.test(userSaid);
+  if (noCoating && plan?.searches) plan.searches = plan.searches.map((x) => (x && COOKWARE_SEARCH.test(`${x.query} ${x.category ?? ""}`) && x.material !== "non-stick" ? { ...x, uncoated: true } : x));
   // "Kadai, gas par": they cook on gas, which nearly everything suits. The
   // planner's "not induction" hid the kadais that work on both and the answer
   // called the kadai out of stock. Only a customer who rules induction out gets that filter.
@@ -541,7 +550,7 @@ async function handleChat(req, res) {
 
   // The fast lane's own reply (fastreply.js): written from sentence patterns
   // and the store's data in milliseconds, no AI. null: the AI answers below.
-  const quick = plan?.fast && process.env.FAST_REPLY !== "off" ? fastReply(index, plan, asked, { voice: body.mode === "voice", lastReply }) : null;
+  const quick = plan?.fast && process.env.FAST_REPLY !== "off" ? fastReply(index, plan, asked, { voice: body.mode === "voice", lastReply, hinglish: lang === "hinglish" }) : null;
   if (quick) {
     info.source = "fast";
     const ms = Math.max(1, Date.now() - started);
@@ -562,15 +571,19 @@ async function handleChat(req, res) {
   // shopper and what a good salesperson does at this step of the sale.
   const style = styleFor(visitor);
   const note = style === "engine" && !callbackTurn ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
-  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${english ? "english" : chosen || spoken}|${qKey}`;
-  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, wrote || (spoken ? "" : hinglishText(asked) ? "hinglish" : plainEnglish(asked) ? "english" : "latin"));
+  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${lang}|${qKey}`;
+  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, languageNote(lang, voice, chosen));
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
     info.source = "ready";
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
     usage.ready({ visitor, mode: voice ? "voice" : "text", firstMs: Date.now() - started, stage: plan?.stage, style });
     if (process.env.DEBUG) console.log(`ready answer: ${JSON.stringify(qKey)}`);
-    return res.end((body.turnCheck ? "\u0006" : "") + goAhead + stored);
+    // Stored before a later wording fix ("Would you like to add it to your cart?"):
+    // tidied again, and its cards built afresh from today's results and stock
+    // (an old answer once carried a sold-out idli plate's card).
+    const said = tidyCart(stored.split("\u001e")[0]);
+    return res.end((body.turnCheck ? "\u0006" : "") + goAhead + said + cardTrailer(said, docs, asked, focusDoc, listOf));
   }
   if (answerKey) {
     // Keep what was sent, and store it if the answer finished normally from
@@ -599,18 +612,9 @@ async function handleChat(req, res) {
       ...(contactNote ? [{ type: "text", text: contactNote }] : []),
       ...(gasOnly && !callbackTurn ? [{ type: "text", text: "(The customer wants gas-only products: don't recommend anything that works on induction, including products mentioned earlier in this chat. The results above marked Non Induction are the gas-only ones: recommend them plainly as made for gas, without explaining how they were picked. If the results above have none, say plainly that we don't have one, and ask whether they'd like to see other options." + (plan?.searches?.some((x) => x?.material) ? " A search in the material they asked for that found nothing means none of that material is gas-only, since ours work on gas and induction, not that we don't sell it: say we don't have a gas-only one in that material and ours also work on induction, never that we don't sell that material." : "") + ")" }] : []),
       ...(focusDoc ? [{ type: "text", text: `(They're asking about the product you recommended last, ${focusDoc.title}${body.mode === "voice" ? "" : `; when you name it, write it as the link [${focusDoc.title.split(/\s[|–-]\s|,|\(/)[0].trim()}](${focusDoc.url})`}. Answer about this product, from its page above; don't switch to another product unless they ask for alternatives. You can't add it to their cart: end with a question about it, or "tap Add to cart on the card if it suits you".)` }] : []),
-      ...(english ? [{ type: "text", text: `(This message is in English, though the chat so far was in ${Chosen || spoken[0].toUpperCase() + spoken.slice(1)}. Reply in English, in English letters only; no Devanagari or other scripts.)` }] : []),
-      ...(Chosen && !english ? [{ type: "text", text: Chosen === "English" ? "(The customer chose English for this chat. Reply in English.)" : `(The customer chose ${Chosen} for this chat. Reply in ${Chosen}, in its own script; keep product names in English letters. What they said may have been written down from their voice and misspelt.)` }] : []),
-      ...(!Chosen && wrote ? [{ type: "text", text: wrote === "Devanagari" && marathiText(asked)
-        ? "(The customer wrote in Marathi, in Devanagari script. Reply in Marathi (आहे, हवा, साठी, घ्या), not Hindi (है, चाहिए, के लिए), in Devanagari; keep product names in English letters.)"
-        : `(The customer wrote in ${wrote} script. Reply in ${wrote} script, not English letters; keep product names in English letters.)` }] : []),
-      // English letters (English or Hinglish): replies sometimes slipped into Devanagari ("Bढ़िया").
-      ...(!Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage ? [{ type: "text", text: hinglishText(asked)
-        ? "(The customer wrote in Hinglish: Hindi in English letters. Reply in Hinglish the same way, Hindi sentences in English letters (\"Do logon ke liye 3 litre sahi rahega...\"), not in English and not in Devanagari; keep product names as the store writes them.)"
-        : plainEnglish(asked) ? "(The customer wrote in English. Reply in English, not Hinglish; no Devanagari or other scripts.)"
-        : "(The customer wrote in English letters. Reply only in English letters, Hinglish included; no Devanagari or other scripts.)" }] : []),
+      // One language note, from replyLanguage (their words, not the listener's label).
+      { type: "text", text: languageNote(lang, voiceTurn, chosen) },
       ...(askedStoveTwice ? [{ type: "text", text: "(You've already asked twice whether they cook on gas or induction, and they haven't said. Don't ask it again, in any words: recommend what works on both and end with a different next step.)" }] : []),
-      ...(!Chosen && spoken && !english ? [{ type: "text", text: `(The customer is speaking ${spoken[0].toUpperCase() + spoken.slice(1)}; the words below were written down from their voice and may be misspelt. Reply in ${spoken[0].toUpperCase() + spoken.slice(1)}, in its own script.)` }] : []),
       { type: "text", text: body.mode === "voice" ? REMINDER_VOICE : REMINDER },
       ...(refining ? [{ type: "text", text: `(They're narrowing down the ${shownDocs.length} products you just showed. Answer from those only, never another product. A product fits only if its page above says so: a page that doesn't say (for example "Base: not stated") doesn't count as fitting; say you can't confirm that one. Say how many fit and name exactly that many, every one that fits${body.mode === "voice" ? "" : ", each on its own line as [name](url) – ₹price and the fact that makes it fit"}; their cards show under your reply. If none fits, say so plainly and ask if they'd like to see others. Then the one you'd pick and why${body.mode === "voice" ? ", in at most three short sentences in all" : ""}.)` }] : wantsList ? [{ type: "text", text: `(They asked to see several products together${listRange ? `, in the price range of the one shown before: ₹${listRange[0].toLocaleString("en-IN")} to ₹${listRange[1].toLocaleString("en-IN")}` : ""}. This overrides "one product": ${listView?.n ? `the cards under your reply show ${listView.n} in-stock matches from the results, ₹${listView.lo.toLocaleString("en-IN")} to ₹${listView.hi.toLocaleString("en-IN")}, sorted by price, each with its picture, price and Add to cart (say ${listView.n}, not another number)${wantN > listView.n ? `. They asked for ${wantN}: say plainly that only ${listView.n} in stock fit what they asked` : ""}` : "nothing in the results fits what they asked"}. ${body.mode === "voice" ? "Don't read them out: in two short sentences say how many you're showing and the price range they cover, name the one you'd pick and why, and ask if they want to narrow it down (size, price, use)." : "Write one short line before the list, then each product on its own line: [name](url) – ₹price (discount), and one key fact (size, wattage, jars). Then the one you'd pick and why, and a question to narrow it down (size, price, use)."} If no product fits the range they asked for, say so plainly and show the nearest ones instead.)` }] : []),
       { type: "text", text: last.content },
@@ -620,7 +624,7 @@ async function handleChat(req, res) {
   // English letters (Hinglish too): see BADHIYA.
   res.focusDoc = focusDoc;
   res.wantsList = listOf;
-  res.latin = english || (!Chosen && !wrote && !spoken && /[a-z]/i.test(asked) && !namedLanguage);
+  res.latin = latinReply;
   res.writeHead(200, {
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-cache",
@@ -846,11 +850,13 @@ export function oneName(text) {
     const [all, name, url] = m;
     const lead = name.split(/\s+/).slice(0, 2).join(" ");
     const from = text.lastIndexOf(lead, m.index);
-    if (from < last || m.index - from > 170 || /[.!?।\n[\]]/.test(text.slice(from, m.index))) continue;
+    // "1.8 L" isn't a sentence end.
+    if (from < last || m.index - from > 170 || /[.!?।\n[\]]/.test(text.slice(from, m.index).replace(/(\d)\.(\d)/g, "$1$2"))) continue;
     out += `${text.slice(last, from)}[${name}](${url})`;
     last = m.index + all.length;
   }
-  return out + text.slice(last);
+  // "We don't have one in this search": the customer never saw a search.
+  return (out + text.slice(last)).replace(/\s+(?:in|from) (?:this|my|the|these) (?:search(?:es)?|results)(?: results)?(?=[\s,.!?;:]|$)/gi, "");
 }
 
 // Add to cart only fills the cart; the order is placed at checkout. Answers
@@ -859,10 +865,10 @@ export function oneName(text) {
 export function tidyCart(text) {
   // Offering to add it themselves, with or without the word "cart" ("Want me to add this one, or...").
   text = text
-    .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?(?:tap|press|click|hit) (?:on )?add to cart(?: for (?:you|it|this one|this))*,?\s+or\s+/gi, "Tap Add to cart on the card if it suits you, or ")
-    .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?(?:tap|press|click|hit) (?:on )?add to cart(?: for (?:you|it|this one|this))*\s*\?/gi, "Tap Add to cart on the card if it suits you.")
-    .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?add (?:it|this|this one|that one)(?: for you| to (?:your|the) cart)?,?\s+or\s+/gi, "Tap Add to cart on the card if it suits you, or ")
-    .replace(/\b(?:want me to|shall i|should i|can i|may i) (?:go ahead and )?add (?:it|this|this one|that one)(?: for you| to (?:your|the) cart)?\s*\?/gi, "Tap Add to cart on the card if it suits you.");
+    .replace(/\b(?:want me to|want to|would you like(?: me)? to|do you want(?: me)? to|shall i|should i|can i|may i) (?:go ahead and )?(?:tap|press|click|hit) (?:on )?add to cart(?: for (?:you|it|this one|this))*,?\s+or\s+/gi, "Tap Add to cart on the card if it suits you, or ")
+    .replace(/\b(?:want me to|want to|would you like(?: me)? to|do you want(?: me)? to|shall i|should i|can i|may i) (?:go ahead and )?(?:tap|press|click|hit) (?:on )?add to cart(?: for (?:you|it|this one|this))*\s*\?/gi, "Tap Add to cart on the card if it suits you.")
+    .replace(/\b(?:want me to|want to|would you like(?: me)? to|do you want(?: me)? to|shall i|should i|can i|may i) (?:go ahead and )?add (?:it|this|this one|that one)(?: for you| to (?:your|the) cart)?,?\s+or\s+/gi, "Tap Add to cart on the card if it suits you, or ")
+    .replace(/\b(?:want me to|want to|would you like(?: me)? to|do you want(?: me)? to|shall i|should i|can i|may i) (?:go ahead and )?add (?:it|this|this one|that one)(?: for you| to (?:your|the) cart)?\s*\?/gi, "Tap Add to cart on the card if it suits you.");
   return text.replace(/[^.!?।]*?(?:cart|कार्ट)[^.!?।]*[.!?।]?/gi, (s) => s
     .replace(/,?\s*(?:aur\s+)?(?:aapka\s+)?order\s+(?:confirm\s+)?ho\s+ja(?:a)?yega(?=\W|$)/gi, ", phir checkout kar lijiye")
     .replace(/,?\s*(?:aur\s+)?ho\s+ja(?:a)?yega\s+(?:aapka\s+)?order(?=\W|$)/gi, ", phir checkout kar lijiye")
@@ -924,6 +930,7 @@ function gasOnlyIn(turns) {
 const SIZE_WANT = /\b(?:bigger|larger|biggest|largest|smaller|smallest|bada|badaa|badi|bade|bara|chhota|chota|chhoti|choti|chhote)\b|बड़ा|बड़ी|बड़े|छोटा|छोटी|छोटे/i;
 const MATERIAL_WORDS = /\b(?:cast iron|iron|aluminium|aluminum|stainless steel|steel|hard anodi[sz]ed|anodi[sz]ed|triply|tri-ply|non-?stick|ceramic|glass)\b/gi;
 const COOKWARE_SEARCH = /tawa|tava|kadai|kadhai|pan|cooker|cookware|handi|tope|casserole|wok|sauce/i;
+const NO_COATING = /\b(stop(ped)? using|avoid(ing)?|no more|don'?t want|do not want|not|without|away from|switch(ing)? from|give up|giving up|quit(ting)?)\s+(any\s+)?(using\s+)?non[- ]?stick|non[- ]?stick\s+(nahi|nahin|mat|nako|vendam|beda)|\b(chemical|coating)[- ]free\b|\bno coating\b/i;
 const WANTS_OTHER = /\b(other|another|different|alternatives?|cheaper|costlier|expensive|costly|pricey|too much|budget|afford|bigger|smaller|similar|else|more options|options|compare|vs|versus|instead|dusra|doosra|koi aur|aur koi|sasta|sasti|mehenga|mehnga|mahanga)\b|दूसरा|सस्ता|महंगा|और कोई|बजट/i;
 
 // The Indian script a message is mostly written in ("Malayalam"), or "".
@@ -959,6 +966,100 @@ function hinglishText(text) {
   const h = w.filter((x) => HINGLISH_WORDS.has(x) || HINGLISH_MORE.has(x)).length;
   return h >= 2 && h >= w.length * 0.25;
 }
+// The language to answer in, decided from the customer's own words, turn by
+// turn (CONVERSATION-CHECKLIST.md, part 1). The listener's "Hindi" label is a
+// hint, never an order: it labels Hinglish, and English said with an Indian
+// accent, as Hindi too, and the answers came in Hindi script.
+//   english | hinglish (Hindi in English letters) | hindi (Devanagari) | marathi | tamil | ...
+const LANGS = "english|hindi|tamil|telugu|bengali|bangla|marathi|gujarati|kannada|malayalam";
+const ASK_LANG = new RegExp(`\\b(?:in|mein|me|main|mai)\\s+(${LANGS})\\b|\\b(${LANGS})\\s+(?:mein|me|main|mai|please|pls|plz|bolo|boliye|bol|bolna|batao|bataiye|baat|karo|kariye|speak|talk|only|language|bhasha)\\b|\\b(?:speak|talk|reply|answer|write|baat\\s+karo)\\s+(?:to me\\s+|with me\\s+)?(?:in\\s+)?(${LANGS})\\b`, "i");
+const ASK_LANG_DEV = [[/(हिंदी|हिन्दी)\s*(में|मे|मैं)/, "hindi"], [/(इंग्लिश|अंग्रेज़ी|अंग्रेजी|इंग्लिश)\s*(में|मे|मैं)/, "english"]];
+// English heard with an Indian accent and written in Devanagari ("आई वांट मिक्सर ग्राइंडर").
+const EN_DEV = new Set("आई आय वांट वॉन्ट नीड प्लीज़ प्लीज शो मी द ए एन फॉर फ़ॉर विथ विद इज़ इज इट दिस दैट व्हाट वॉट व्हिच हाउ मच मैनी कैन कुड यू योर माय बेस्ट गुड चीप प्राइस अंडर बिलो अबाउट ऑर एंड टेल ओके ओक थैंक्स थैंक यस नो".split(" "));
+const HI_DEV = /(^|[\s,.?!])(है|हैं|हूं|हूँ|का|की|के|में|मे|से|को|पर|चाहिए|मुझे|मेरा|मेरी|क्या|कितना|कितने|कौन|कौनसा|वाला|वाली|और|भी|नहीं|हाँ|हां|ठीक|बताओ|बताइए|दिखाओ|लेना|लूंगा|चलेगा|अच्छा|लिए)(?=$|[\s,.?!])/;
+function englishInDevanagari(text) {
+  const w = String(text).match(/[\u0900-\u097F]+/g) ?? [];
+  return w.length >= 2 && !HI_DEV.test(text) && w.filter((x) => EN_DEV.has(x)).length >= Math.max(2, w.length * 0.4);
+}
+const SCRIPT_LANG = { Bengali: "bengali", Gujarati: "gujarati", Tamil: "tamil", Telugu: "telugu", Kannada: "kannada", Malayalam: "malayalam" };
+// One message's own evidence: { ask } for "Hindi mein batao"; { lang, strong }
+// where strong means a whole sentence in that language (an intentional
+// switch); null when it can't tell ("yes", "60 cm", "umm", "a").
+const DEV_FILLERS = /^(?:[\s,.?!…-]|अ+|आ+|ए+|उ+|ऊ+|हम्म*|हूं|हां|हाँ|उम्म*|अम्म*|एं|ओके)*$/;
+function languageOf(text, voice) {
+  const t = String(text).replace(/^\(The customer has this product page open:[^\n]*\n/, "");
+  const ask = (t.match(ASK_LANG) ?? []).slice(1).find(Boolean)?.toLowerCase() ?? ASK_LANG_DEV.find(([re]) => re.test(t))?.[1];
+  if (ask) return { ask: ask === "bangla" ? "bengali" : ask };
+  if (DEV_FILLERS.test(t.replace(/[a-z']+/gi, (w) => (FILLERS.has(w.toLowerCase()) || ACK_WORDS.has(w.toLowerCase()) || UNIT_WORDS.has(w.toLowerCase()) ? "" : w)).replace(/\d+/g, ""))) return null;
+  const script = scriptOf(t);
+  if (script === "Devanagari") {
+    if (englishInDevanagari(t)) return { lang: "english", strong: true };
+    if (marathiText(t)) return { lang: "marathi", strong: true };
+    // Typed in Hindi script: Hindi. Heard: Hinglish, and a switch only when it's a Hindi sentence.
+    return voice ? { lang: "hinglish", strong: HI_DEV.test(t) } : { lang: "hindi", strong: true };
+  }
+  if (script) return SCRIPT_LANG[script] ? { lang: SCRIPT_LANG[script], strong: true } : null;
+  const words = (t.toLowerCase().match(/[a-z']+/g) ?? []).filter((w) => !FILLERS.has(w));
+  // Short acknowledgements ("haan", "theek hai", "ok") and units say nothing about the language.
+  if (words.length <= 4 && words.every((w) => ACK_WORDS.has(w) || UNIT_WORDS.has(w))) return null;
+  const clean = words.join(" ");
+  if (hinglishText(clean)) return { lang: "hinglish", strong: true };
+  if (plainEnglish(clean)) return { lang: "english", strong: true };
+  // "dosa tawa batao": one Hindi word and no English ones leans Hinglish, but
+  // only starts a chat in it; it doesn't switch one already in English.
+  const content = words.filter((w) => !ACK_WORDS.has(w) && !UNIT_WORDS.has(w));
+  const hindi = content.filter((w) => HINGLISH_WORDS.has(w) || HINGLISH_MORE.has(w)).length;
+  if (hindi >= 1 && !content.some((w) => EN_WORDS.has(w) && !HINGLISH_WORDS.has(w))) return { lang: "hinglish", strong: false };
+  return content.some((w) => EN_WORDS.has(w)) ? { lang: "english", strong: false } : null;
+}
+// Sounds people make while thinking: never a language of their own ("I am going to a", "umm").
+const FILLERS = new Set("a ah aah ahh aa uh uhh uhm um umm ummm er erm hm hmm hmmm mm mmm eh oh".split(" "));
+const UNIT_WORDS = new Set("cm mm inch inches l ltr litre litres liter liters lit kg g gm ml w watt watts burner burners piece pieces pc pcs rs rupees".split(" "));
+const ACK_WORDS = new Set("ok okay okk fine yes yeah yep no nope haan han ha haa hmm theek thik hai accha achha acha ji sure thanks thank you please cool great done right sahi nahi nahin".split(" "));
+// A language they asked for, in the language's own terms for this chat: Hindi
+// asked in English letters (or by voice) is Hinglish; Devanagari typed is Hindi.
+function asked2lang(lang, text, voice) {
+  if (lang !== "hindi") return lang;
+  return !voice && scriptOf(text) === "Devanagari" ? "hindi" : "hinglish";
+}
+const NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, saat: 7, aath: 8, nau: 9, das: 10, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10 };
+const UNIT_AFTER = "(?:litres?|liters?|ltrs?|लीटर|लिटर|burners?|बर्नर|jars?|जार|cm|सेमी|सेंटीमीटर|watts?|वाट|pieces?|पीस)";
+const NUM_UNIT = new RegExp(`(^|[\\s,.?!(])(${Object.keys(NUM_WORDS).join("|")})\\s+(${UNIT_AFTER})(?=$|[\\s,.?!)])`, "giu");
+export function digitsBeforeUnits(text) {
+  return String(text).replace(NUM_UNIT, (m, pre, n, unit) => `${pre}${NUM_WORDS[n.toLowerCase()]} ${unit}`);
+}
+// The chat keeps the language it started in; it changes only when the customer
+// asks ("English mein bolo"), writes in another script, or says a whole
+// sentence in another language. Fillers, "yes", sizes and single words don't.
+export function replyLanguage(messages, { chosen = "", spoken = "", voice = false } = {}) {
+  const said = messages.filter((m) => m.role === "user").map((m) => String(m.content));
+  let cur = "", latest = null;
+  for (const [i, m] of said.entries()) {
+    const e = languageOf(m, voice);
+    if (i === said.length - 1) latest = e;
+    if (!e) continue;
+    if (e.ask) cur = asked2lang(e.ask, m, voice);
+    else if (!cur || e.strong) cur = e.lang;
+  }
+  if (latest?.ask) return cur;
+  // The language picked in the menu, unless this message is plainly in English.
+  if (chosen && chosen !== "english" && !(latest?.lang === "english" && latest.strong)) return chosen;
+  if (cur) return cur;
+  if (chosen) return chosen;
+  // Nothing to go on: what the listener heard, Hindi as Hinglish.
+  if (spoken && spoken !== "english") return spoken === "hindi" ? "hinglish" : spoken;
+  return "english";
+}
+// The note that tells the answer which language to use.
+function languageNote(lang, voice, chosen) {
+  const heard = (voice ? " Their words were written down from their voice, so they may be misspelt or in another script." : "") + " This decides the language and script of your reply, over any other rule.";
+  if (lang === "english") return `(Reply in English, in English letters only: not Hinglish, no Devanagari or other scripts.${heard})`;
+  if (lang === "hinglish") return `(Reply in Hinglish: Hindi sentences written in English letters ("Do logon ke liye 3 litre sahi rahega..."), not in Devanagari and not in plain English; keep product names as the store writes them.${heard})`;
+  if (lang === "marathi") return `(Reply in Marathi (आहे, हवा, साठी, घ्या), not Hindi (है, चाहिए, के लिए), in Devanagari; keep product names in English letters.${heard})`;
+  const L = lang[0].toUpperCase() + lang.slice(1);
+  return `(${chosen === lang ? `The customer chose ${L} for this chat. ` : ""}Reply in ${L}, in ${L === "Hindi" ? "Devanagari" : "its own"} script, not English letters; keep product names in English letters.${heard})`;
+}
+
 function plainEnglish(text) {
   const t = String(text).replace(/^\(The customer has this product page open:[^\n]*\n/, "");
   if (/[\u0900-\u0D7F]/.test(t)) return false; // any Indian script
@@ -1036,6 +1137,9 @@ function cardTrailer(reply, docs, question = "", fallback = null, list = false) 
     const key = nameKey(d.title);
     const at = reply.includes(d.url) ? reply.indexOf(d.url) : key.includes(" ") ? text.indexOf(` ${key} `) : -1;
     if (at < 0 || seen.has(d.url)) continue;
+    // "Rather than just the regular idli plates": a sold-out product only
+    // mentioned in passing, not linked, gets no card.
+    if (!reply.includes(d.url) && !(d.inStock || (d.variants ?? []).some((v) => v.inStock))) continue;
     seen.add(d.url);
     found.push({ at, linked: reply.includes(d.url), key, d });
   }
@@ -1408,7 +1512,8 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
   function finish() {
     clearTimeout(stall);
     if (res.writableEnded || gone.aborted) return;
-    if (!reply) {
+    // A one-sentence answer can still be held whole by the link fixer: it's there, in fed.
+    if (!reply && !fed.trim()) {
       console.error(`Claude CLI gave no reply (exit ${exitCode}): ${errText.slice(0, 500)}`);
       return res.end("Sorry, I'm having trouble answering right now. Please try again in a moment.");
     }
@@ -1520,9 +1625,10 @@ const WIDE_SCRIPT = /[\u0980-\u09FF\u0A80-\u0AFF\u0C00-\u0C7F\u0C80-\u0CFF\u0D00
 const elevenModelFor = (text) =>
   WIDE_SCRIPT.test(text) && /^eleven_(flash|turbo|multilingual)_v2/.test(elevenModel()) ? process.env.ELEVENLABS_MODEL_WIDE || "eleven_v3" : elevenModel();
 
+const elevenSpeed = () => Math.min(1.2, Math.max(0.7, Number(process.env.ELEVENLABS_SPEED) || 0.93));
 async function elevenLabsTts(text, req, res) {
   const model = elevenModelFor(text);
-  const key = `eleven|${elevenVoice()}|${model}|${text}`;
+  const key = `eleven|${elevenVoice()}|${model}|${model === "eleven_v3" ? "" : elevenSpeed()}|${text}`;
   const kept = cachedAudio(key);
   if (kept) {
     keepAudio(key, kept);
@@ -1538,7 +1644,8 @@ async function elevenLabsTts(text, req, res) {
         text,
         model_id: model,
         // v3 takes only 0, 0.5 or 1 for stability.
-        voice_settings: model === "eleven_v3" ? { stability: 0.5, similarity_boost: 0.8, use_speaker_boost: true } : { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true },
+        // speed: a calm pace (1 is the voice's own); prices and percentages were too quick to follow.
+        voice_settings: model === "eleven_v3" ? { stability: 0.5, similarity_boost: 0.8, use_speaker_boost: true } : { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true, speed: elevenSpeed() },
       }),
     },
   ).catch((err) => ({ ok: false, status: 502, text: async () => err.message }));

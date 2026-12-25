@@ -102,6 +102,7 @@ const COOKER_PART = /gasket|cooker separator|spare/i; // categories of cooker sp
 // bring back an OTG for "9 litre pressure cooker".
 const KINDS = ["pressure cooker", "induction cooktop", "gas stove", "mixer grinder", "wet grinder", "juicer mixer grinder", "air fryer", "rice cooker", "hand blender", "sandwich maker", "water purifier", "kettle", "toaster", "chimney", "kadai", "tawa", "fry pan", "otg", "oven", "juicer", "idli", "hob", "flask", "bottle", "lunch box", "casserole", "tope", "handi", "cookware set", "wok", "sauce pan", "iron", "vacuum cleaner", "dishwasher", "gasket", "whistle", "safety valve", "knife", "mop", "ladder", "dust bin", "gas lighter", "lighter", "cutter", "barbeque", "dispenser", "cooker separator", "separator"].map((k) => k.split(" "));
 const stem = (t) => t.replace(/(es|s)$/, "");
+const KIND_WORDS = new Set(KINDS.flatMap((k) => k));
 function kindOf(query) {
   // An induction cooktop's "whistle counter" is a feature, not a cooker whistle.
   const q = tokenize(query).map(stem).join(" ").replace(/\bwhistle (counter|count|counting)\b/g, "whistlecounter");
@@ -115,9 +116,35 @@ function kindOf(query) {
 // sizes there are (and that size in other models); no such material, stove
 // type or stock -> the nearest matches. A NOTE says what was relaxed, so the
 // answer can say "nothing under ₹800, the cheapest is...".
+// Things customers ask for that the store doesn't sell. Without this a search
+// returns whatever mentions the word (kitchen wipes for "fridge", a multi-pan
+// for "lunch box") and the answer once said Prestige has "great tiffin options".
+const NOT_SOLD = [
+  [/\b(fridge|refrigerator)s?\b/i, "fridges", ""],
+  [/\bwashing machines?\b/i, "washing machines", ""],
+  [/\b(air conditioners?|\bac\b)/i, "air conditioners", ""],
+  [/\b(television|tv)s?\b/i, "TVs", ""],
+  [/\b(geysers?|water heaters?)\b/i, "geysers", ""],
+  [/\b(ceiling|table|pedestal|wall|standing) fans?\b|^\W*(a |any )?fans?\W*$/i, "fans", ""],
+  [/\bexhaust fans?\b/i, "exhaust fans", "kitchen chimney"],
+  [/\b(lunch ?box(es)?|tiffins?)\b/i, "lunch boxes or tiffins", "steel water bottle"],
+  [/\bmicrowave(?! (safe|coffee|pressure))( ovens?)?\b/i, "microwave ovens", "otg"],
+  [/\bdish ?washers?\b(?! safe)/i, "dishwashers", ""],
+];
+export function notSold(query) {
+  const hit = NOT_SOLD.find(([re]) => re.test(query));
+  return hit ? { what: hit[1], alt: hit[2] } : null;
+}
+
 function searchWithFallbacks(index, input) {
   input = { ...input };
   const query = String(input.query ?? "");
+  // "Exhaust fan or chimney?": they asked for something we do sell too.
+  const none = /chimney|hood/i.test(query) ? null : notSold(query);
+  if (none) {
+    const alt = none.alt ? searchProducts(index, { query: none.alt, limit: 2, max_price: input.max_price }) : "";
+    return `NOTE: The store doesn't sell ${none.what}: no product here is one. Say so plainly in one short line, never suggest that it does.${alt && !alt.startsWith(NONE) ? ` If it truly fits their need, offer the nearest thing we do sell, below; otherwise offer our team's call back.\n\n${alt}` : " Then offer our team's call back, or ask what else they need for the kitchen."}`;
+  }
   // "Deluxe Alpha 8 litre" names a size in the words: use it as a size filter.
   const said = query.match(/(\d+(?:\.\d+)?)\s*-?\s*(?:l|ltr|litres?|liters?)\b/i);
   // Not for parts: a "gasket 5 litre" fits a 5 L cooker; its page lists the models instead.
@@ -129,12 +156,21 @@ function searchWithFallbacks(index, input) {
   let soldOut = "";
   if (input.in_stock_only !== false) {
     const o = searchProducts(index, { ...input, in_stock_only: false, limit: 2 });
-    if (!o.startsWith(NONE)) soldOut = `NOTE: Exactly this is out of stock right now. Say so plainly, and offer the nearest in-stock option below if one fits, or our team's call back when it's back.\n${o}`;
+    // Only when the sold-out product is the thing asked for: "fridge" once
+    // matched kitchen wipes that mention a fridge, and was called out of stock.
+    const first = `${(o.match(/^PRODUCT: (.*)$/m) ?? [])[1] ?? ""} ${(o.match(/^CATEGORY: (.*)$/m) ?? [])[1] ?? ""}`;
+    const kind = kindOf(query);
+    const titled = ` ${tokenize(first).map(stem).join(" ")} `;
+    const isIt = kind ? titled.includes(` ${kind.map(stem).join(" ")} `) : tokenize(query).some((t) => t.length >= 4 && !GENERIC.has(t) && titled.includes(` ${stem(t)} `));
+    if (!o.startsWith(NONE) && isIt) soldOut = `NOTE: Exactly this is out of stock right now. Say so plainly, and offer the nearest in-stock option below if one fits, or our team's call back when it's back.\n${o}`;
   }
   const withSoldOut = (alt) => (soldOut ? `${soldOut}${alt ? `\n\n======\n\nNEAREST IN STOCK INSTEAD:\n${alt}` : ""}` : alt);
   const notes = [];
   let cur = input;
   const steps = [
+    // "What discount is there on the Iris mixer grinder?": none of them is on
+    // offer right now, which isn't the same as not selling them.
+    ["sort", (i) => i.sort === "discount_high_to_low" ? "None of these has a discount right now; they sell at the full price shown (say so plainly, never that we don't sell them):" : "", (i) => ({ ...i, sort: "relevance" })],
     ["max_price", (i) => `Nothing matches at or under ₹${i.max_price}; the cheapest ones without that limit:`, (i) => ({ ...i, max_price: 0, sort: "price_low_to_high" })],
     ["size_litres", (i) => `Nothing matches in ${i.size_litres} L; the same products in the sizes there are:`, (i) => ({ ...i, size_litres: 0 })],
     // Asked for steel or cast iron (often "no more non-stick"): the nearest other
@@ -142,9 +178,13 @@ function searchWithFallbacks(index, input) {
     ["material", (i) => `Nothing matches in ${i.material}; the nearest matches in other materials:`, (i) => ({ ...i, material: "", uncoated: i.uncoated || UNCOATED.has(i.material) })],
     ["induction", (i) => i.induction ? `Nothing like this works on induction. These are the nearest matches, and none of them is for induction (Base: Non Induction, or not stated): say so plainly, never say they work on induction:` : `Nothing matches as a non-induction model; the nearest matches:`, (i) => ({ ...i, induction: undefined })],
     ["min_price", () => `Nothing matches above that price; the nearest matches:`, (i) => ({ ...i, min_price: 0 })],
+    // Everything filed under "Idli Cookers" is sold out, while a Multi-Kadai
+    // with idli plates, filed elsewhere, is in stock: look across the store.
+    ["category", (i) => `Nothing in stock under ${i.category}; matching products filed elsewhere in the store:`, (i) => ({ ...i, category: "" })],
   ];
   for (const [key, note, relax] of steps) {
     if (!cur[key] && cur[key] !== false) continue;
+    if (key === "sort" && cur.sort !== "discount_high_to_low") continue;
     notes.push(note(cur));
     const size = key === "size_litres" ? cur.size_litres : 0;
     cur = relax(cur);
@@ -175,7 +215,9 @@ function inCategory(d, want) {
   if (cat.includes(want)) return true;
   if (!/\boffers?\b/.test(cat)) return false;
   const title = d.title.toLowerCase();
-  return want.split(">").map((s) => s.trim().replace(/s$/, "")).filter((s) => s && !GROUPS.test(s)).some((s) => title.includes(s));
+  // Every level: a glass-top stove on offer isn't under "Gas Stove > Stainless Steel".
+  const parts = want.split(">").map((s) => s.trim().replace(/s$/, "")).filter((s) => s && !GROUPS.test(s));
+  return parts.length > 0 && parts.every((s) => title.includes(s));
 }
 
 // A product's size for "a bigger one": its diameter in cm (tawas, pans), or
@@ -245,7 +287,9 @@ function searchProducts(index, input) {
       // A product they name in full ("...Cooker (3 L) + Platina Popular Kadai") is
       // found wherever the website files it; its categories aren't always right.
       const words = tokenize(query).filter((t) => t !== "prestige");
-      const namedInFull = (d) => words.length >= 4 && words.every((t) => tokenize(d.title).includes(t));
+      // A name, not just kind words: "gas stove 3 burner" is in the Vectra's title too.
+      const nameWords = words.filter((t) => !GENERIC.has(t) && !/^\d/.test(t)).length;
+      const namedInFull = (d) => words.length >= 4 && nameWords >= 2 && words.every((t) => tokenize(d.title).includes(t));
       const before = found;
       found = found.filter((d) => inCategory(d, want) || namedInFull(d));
       // A sub-category that misses ("Toasters > Griller" for a pop-up toaster,
@@ -261,7 +305,10 @@ function searchProducts(index, input) {
     // The kind of product the website writes in its titles ("tadka pan",
     // "biryani pot", "grill pan") is found wherever the planner looked:
     // "biryani pot" searched under Kadai said the store has none.
-    const typed = titlePhraseHits(index, query).filter((d) => !found.includes(d));
+    // Only when the category holds none of them: "gas stove" under Gas Stove >
+    // Stainless Steel already has steel gas stoves, and the glass ones jumped ahead.
+    const phrased = titlePhraseHits(index, query);
+    const typed = input.category && phrased.some((d) => found.includes(d)) ? [] : phrased.filter((d) => !found.includes(d));
     if (typed.length) found = [...typed, ...found];
     if (input.in_stock_only !== false) found = found.filter(buyable);
     if (named.length) {
@@ -272,7 +319,10 @@ function searchProducts(index, input) {
       const exact = full.length > name.length && has(full).length ? has(full) : has(name);
       const loose = named.filter((d) => !exact.includes(d));
       const keep = input.in_stock_only === false ? () => true : buyable;
-      found = [...exact.filter(buyable), ...exact.filter((d) => !buyable(d)).slice(0, input.in_stock_only === false ? 10 : 2), ...loose.filter(keep), ...found.filter((d) => !named.includes(d))];
+      // A sold-out exact match stays only for a model's name ("PIC 31.0 V4"); "idli"
+      // is a kind of product, and the in-stock Multi-Kadai with idli plates should come instead.
+      const model = name.some((t) => !KIND_WORDS.has(t));
+      found = [...exact.filter(buyable), ...exact.filter((d) => !buyable(d)).slice(0, input.in_stock_only === false ? 10 : model ? 2 : 0), ...loose.filter(keep), ...found.filter((d) => !named.includes(d))];
     }
     const kind = kindOf(query);
     if (kind) {
@@ -294,7 +344,10 @@ function searchProducts(index, input) {
       const allIn = (d) => words.length >= 3 && words.every((t) => tokenize(d.title).includes(t));
       const same = found.filter(isKind).sort((a, b) => allIn(b) - allIn(a) || filed(b) - filed(a));
       // No such part in the store (whistles aren't sold online): say so rather than show cooktops.
-      if (same.length || part) found = same;
+      // The store has this kind, just none in stock ("water purifier"): nothing
+      // here, so the fallback shows the sold-out ones and says so, rather than
+      // a mixer grinder that mentions water.
+      if (same.length || part || (input.in_stock_only !== false && index.docs.some((d) => d.kind === "product" && isKind(d)))) found = same;
     }
     if (input.material && MATERIAL[input.material]) {
       const [has, not] = MATERIAL[input.material];

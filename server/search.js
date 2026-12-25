@@ -34,6 +34,10 @@ const PHRASES = [
   [/\b(iron|lohe\s+ki|lohe\s+ka|loha)\s+(kadai|kadhai|tawa|tava|pan|skillet)\b/gi, "cast iron $2"],
   [/\b(cleaning\s+tools?|mops?|pocha|poncha)\b/gi, "magic mop cleanhome"],
   [/\bcookware\s+set\b/gi, "cookware combo set"],
+  // "Cast iron that needs no seasoning": the pre-seasoned and enamel-coated ones.
+  [/\b(no|without|zero|less|minimal|doesn'?t need|does not need|needs? no|free of)\s+seasoning\b|\bseasoning[- ]free\b/gi, "preseasoned enamel coated"],
+  // Cleaning that isn't the kitchen floor: a vacuum cleaner does sofas and car seats.
+  [/\b(sofas?|couch(es)?|upholstery|car\s+seats?|carpets?|rugs?|curtains?|mattress(es)?|cobwebs?)\b/gi, "vacuum cleaner"],
   // "three burner", "teen burner", "तीन बर्नर": the number as digits, the way product names write it.
   [/\b(one|ek|two|do|three|teen|four|char|chaar|five|paanch|panch)\s+(burners?|jars?)\b/gi, (m, n, w) => `${{ one: 1, ek: 1, two: 2, do: 2, three: 3, teen: 3, four: 4, char: 4, chaar: 4, five: 5, paanch: 5, panch: 5 }[n.toLowerCase()]} ${w}`],
   [/(एक|दो|तीन|चार|पांच|पाँच)\s*(बर्नर)/g, (m, n) => `${{ एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, पाँच: 5 }[n]} burner`],

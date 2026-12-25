@@ -97,12 +97,12 @@
 
   {"id": "v2-cooker", "mode": "voice", "turns": ["pressure cooker chahiye", "paanch litre"]},
   {"id": "v2-mixer", "mode": "voice", "turns": ["I need a mixer grinder", "under four thousand"]},
-  {"id": "v2-return", "mode": "voice", "turns": ["how do I return a product"]},
+  {"id": "v2-return", "mode": "voice", "sell": false, "turns": ["how do I return a product"]},
   {"id": "v2-stove-close", "mode": "voice", "turns": ["two burner gas stove", "okay I will take that"], "close": true},
   {"id": "v2-hindi-kettle", "mode": "voice", "turns": ["मुझे केतली चाहिए", "स्टील वाली"]},
   {"id": "v2-tawa", "mode": "voice", "turns": ["dosa tawa batao", "induction pe chalega?"]},
   {"id": "v2-airfryer", "mode": "voice", "turns": ["air fryer for small family"]},
-  {"id": "v2-track", "mode": "voice", "turns": ["mera order kahan hai"]},
+  {"id": "v2-track", "mode": "voice", "sell": false, "turns": ["mera order kahan hai"]},
   {"id": "v2-chimney-budget", "mode": "voice", "turns": ["chimney under fifteen thousand"]},
   {"id": "v2-callback", "mode": "voice", "turns": ["I want to talk to a person"], "sell": false}
 ]

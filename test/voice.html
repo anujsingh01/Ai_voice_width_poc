@@ -353,7 +353,9 @@
         if (!stopped) c.close();
       },
     });
-    return Promise.resolve(new Response(stream, { headers: { "Content-Type": "text/plain" } }));
+    var hdr = { "Content-Type": "text/plain" };
+    if (T.replyLang) hdr["X-Reply-Lang"] = T.replyLang;
+    return Promise.resolve(new Response(stream, { headers: hdr }));
   };
 
   // ---- reading the widget ----
@@ -1160,6 +1162,37 @@ var SCENARIOS = {
     await T.until(function () { return T.scribe.opened >= 1; }, 4000);
     var url = T.scribe.urls[0] || "";
     return [/language_code=hi\b/.test(url), "url " + url.replace(/^.*\?/, "?")];
+  } },
+  scribeLangPerTurn: { what: "Hindi heard on the first turn, English on the second: the second turn isn't sent as Hindi (the label used to stick for the rest of the chat)", run: async function () {
+    T.reply = function () { return "For four people a 5 litre is right. Do you cook on gas?"; };
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    await T.scribeSay("मुझे कुकर चाहिए", "hin");
+    await T.cloudBack(1, 20000);
+    await T.scribeSay("I want the five litre one on gas", "eng");
+    await T.until(function () { return T.asked().length >= 2; }, 10000);
+    var calls = T.calls.filter(function (c) { return !c.check; });
+    var first = calls[0] || {}, second = calls[calls.length - 1] || {};
+    return [first.spoken === "hindi" && second.spoken !== "hindi" && T.asked().length === 2, "sent as: " + JSON.stringify(calls.map(function (c) { return [c.text, c.spoken || ""]; }))];
+  } },
+  scribeKeepsChatLang: { what: "The server says the chat is in English: the next turn's listener is opened in English (language_code=en), so \"umm\" or \"a\" isn't written down as Hindi", run: async function () {
+    T.reply = function () { return "For four people a 5 litre is right. Do you cook on gas?"; };
+    T.replyLang = "english";
+    await T.startVoice();
+    await T.until(function () { return T.cloudListening(); }, 4000);
+    var first = T.scribe.urls[0] || "";
+    await T.scribeSay("I am going to a", "hin");
+    await T.cloudBack(1, 20000);
+    await T.until(function () { return T.cloudListening(); }, 6000);
+    await T.sleep(1500); // past the moment its own last words could come back as echo
+    await T.scribeSay("on gas please", "eng");
+    var ok = await T.until(function () { return T.asked().length >= 2; }, 10000);
+    await T.cloudBack(2, 20000);
+    await T.sleep(1500);
+    await T.scribeSay("umm a steel one", "hin");
+    ok = ok && await T.until(function () { return T.asked().length >= 3; }, 10000);
+    var next = T.scribe.urls[T.scribe.urls.length - 1] || "";
+    return [!/language_code=/.test(first) && /language_code=en\b/.test(next) && ok, "first " + first.replace(/^.*\?/, "?").replace(/token=[^&]*/, "") + " | next " + next.replace(/^.*\?/, "?").replace(/token=[^&]*/, "") + " | asked " + JSON.stringify(T.asked()) + " | log " + T.log.slice(-12).join(" / ")];
   } },
   scribeNotForMe: { what: "Someone nearby on a phone call is written down; the server says it wasn't for the assistant: nothing is said (not even \"one second\") or kept, a \"That was me\" chip appears, and the customer's next question is answered", run: async function () {
     T.notForMe = function (q) { return /policy/.test(q); };

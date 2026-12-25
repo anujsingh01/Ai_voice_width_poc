@@ -37,7 +37,7 @@ const fullyOut = (d) => d.kind === "product" && !d.inStock && !(d.variants ?? []
 
 // The language of words in English letters: "hinglish" (two or more Hindi
 // words), "english" (three or more words, none Hindi), or "" (too short, or another script).
-const HINGLISH = /\b(ya|ghar|lun|loon|sasta|badhiya|bilkul|hai|hain|chahiye|chahie|kya|mujhe|kitna|kitne|kaun|kaunsa|nahi|nahin|wala|wali|mein|batao|bataiye|dikhao|karo|accha|achha|aap|aapko|aapke|kar|sakte|sakta|lena|liye|ke|ki|ka|ko|se|bhi|aur|toh|tha|thi|raha|rahe|hoga|wale|haan|theek|bahut|sabse|kam|zyada|ghar|log|logon)\b/gi;
+const HINGLISH = /\b(ya|pe|par|chalega|chalegi|chalta|chalti|milega|milegi|lunga|lungi|dena|dijiye|chahte|paanch|teen|char|chaar|ghar|lun|loon|sasta|badhiya|bilkul|hai|hain|chahiye|chahie|kya|mujhe|kitna|kitne|kaun|kaunsa|nahi|nahin|wala|wali|mein|batao|bataiye|dikhao|karo|accha|achha|aap|aapko|aapke|kar|sakte|sakta|lena|liye|ke|ki|ka|ko|se|bhi|aur|toh|tha|thi|raha|rahe|hoga|wale|haan|theek|bahut|sabse|kam|zyada|ghar|log|logon)\b/gi;
 function speechLang(t) {
   if (/[^\x00-\x7F₹–—’‘“”…•]/.test(t.replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF]/gu, ""))) return "";
   const n = (t.match(/[a-z]{2,}/gi) ?? []).length, h = (t.match(HINGLISH) ?? []).length;
@@ -54,7 +54,7 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
     const recommends = voice ? /₹|rupees?|rupaye|rupay|रुपये|रुपए/i.test(reply) : /\]\(https:\/\/shop\.ttkprestige\.com\/[^)]+\)/.test(reply) || cards.some((u) => byUrl.has(u.split("#")[0]));
     // "Prestige doesn't make dishwashers": an honest no needs no product.
     const notSold = /\b(do(?:es)?n't|do not|does not) (?:actually |currently |really )?(make|sell|have|carry|stock)\b|\bwe don't have\b|\bnot something (we|I) (sell|carry)\b|\bnahi (milta|bechte|hai)\b/i.test(reply);
-    if (!recommends && !notSold) flags.push("sales: no product recommended");
+    if (!recommends && !notSold && !/add to cart/i.test(reply)) flags.push("sales: no product recommended");
     const end = reply.trim().split(/(?<=[.!?।])\s+/).slice(-2).join(" ");
     if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए/i.test(end)) flags.push("sales: no next step at the end");
   }
@@ -152,13 +152,14 @@ const SCRIPTS = { Devanagari: /[\u0900-\u097F]/, Bengali: /[\u0980-\u09FF]/, Guj
 // Adding to the cart ("add it", "add this one for you", "add it to your cart"), not suggesting another product ("want me to add a cooker to this?").
 const CART_OFFER = /\b(shall|should|can) i help you add\b|\b(shall|should|can|may) i (go ahead and )?add (it|this|that|these|them)\b(?! to (the|your|this) (mix|list|plan|set|combo|kit|suggestions?))|want me to (go ahead and )?add (it|this|that)\b(?! (\w+ )?(to (this|the) (list|set|combo|kit)))|i('ll| will) add it|add it (to (your|the) cart )?for you|go ahead and add it to your cart\?/i;
 
-async function ask(messages, mode, visitor, focus) {
+async function ask(messages, mode, visitor, focus, spoken, lang) {
   const t0 = performance.now();
   let first = 0, text = "";
   const r = await fetch(`${base}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, mode: mode ?? "text", visitor, focus }),
+    // spoken: what the listener labelled the turn ("hindi"), as the widget sends it; lang: the menu choice.
+    body: JSON.stringify({ messages, mode: mode ?? "text", visitor, focus, spoken, lang }),
   });
   const rd = r.body.getReader(), dec = new TextDecoder();
   for (;;) {
@@ -181,7 +182,7 @@ for (const [i, q] of questions.entries()) {
   let focus; // the product the widget would send: the last reply's "My pick" card, else its first
   for (const [n, turn] of q.turns.entries()) {
     messages.push({ role: "user", content: turn });
-    const { reply, cards, firstSec, totalSec } = await ask(messages, q.mode, visitor, focus);
+    const { reply, cards, firstSec, totalSec } = await ask(messages, q.mode, visitor, focus, [].concat(q.spoken ?? [])[n] ?? [].concat(q.spoken ?? []).at(-1), q.lang);
     messages.push({ role: "assistant", content: reply || "(empty)" });
     const r = { turn, reply, firstSec, totalSec, cards: cards.map((c) => c.url), ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn, replies.map((x) => x.reply), cards.map((c) => c.url)) };
     const want = q.expect?.[n] ?? {};

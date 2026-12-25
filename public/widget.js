@@ -1122,13 +1122,41 @@
   }
 
   var speakQueue = 0;
+  // Spoken only (the screen keeps digits): a rupee amount said the way a
+  // person says it, "three thousand two hundred and sixty rupees", in the
+  // Indian system (lakh, crore); short forms letter by letter ("G S T").
+  // Scripts other than English letters keep their digits: the voice reads
+  // those in the reply's own language.
+  var ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+  var TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  function under100(n) { return n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? "-" + ONES[n % 10] : ""); }
+  function inWords(n) {
+    if (n < 100) return under100(n);
+    var parts = [], rest = n;
+    [[10000000, "crore"], [100000, "lakh"], [1000, "thousand"], [100, "hundred"]].forEach(function (u) {
+      if (rest >= u[0]) { parts.push(inWords(Math.floor(rest / u[0])) + " " + u[1]); rest = rest % u[0]; }
+    });
+    if (rest) parts.push("and " + under100(rest));
+    return parts.join(" ");
+  }
+  function sayNumbers(t) {
+    if (/[^\u0000-\u024F\u2000-\u20CF₹–—’“”…]/.test(t)) return t; // another script: leave it
+    return t
+      .replace(/\b(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?(\s+(?:rupees|rupaye|rupye|rupay|rupiya))\b/gi, function (m, n, paise, word) {
+        var v = Number(n.replace(/,/g, ""));
+        if (!(v > 0) || v >= 1e9) return m;
+        return inWords(v) + word + (paise && Number(paise) ? " and " + under100(Number(paise.length === 1 ? paise + "0" : paise)) + " paise" : "");
+      })
+      .replace(/\b(GST|MRP|EMI|OTG|UPI|COD|LPG|BLDC)\b/g, function (m) { return m.split("").join(" "); });
+  }
   function speakable(t) {
     return t
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/https?:\/\/\S+/g, "")
       .replace(/[*_#`>•]/g, "")
       .replace(/[\u{1F300}-\u{1FAFF}☀-➿️]/gu, "")
-      .replace(/₹\s?([\d,]+)(\.\d+)?/g, "$1 rupees")
+      .replace(/\b(?:Rs|INR)\.?\s?(?=\d)/g, "₹")
+      .replace(/₹\s?([\d,]+)(\.\d+)?/g, "$1$2 rupees")
       .replace(/₹/g, "rupees")
       // Read sizes the way a person says them: "4 L" -> "4 litre", "550W" -> "550 watt".
       .replace(/(\d(?:\.\d+)?)\s?(?:L|ltr|litres?)\b/g, "$1 litre")
@@ -1208,7 +1236,7 @@
     }
     if (used) u.voice = used;
     u.lang = (used && used.lang) || cfg.lang;
-    u.rate = 1.02;
+    u.rate = 0.95; // a calm pace: prices and percentages were too quick to follow
     u.onend = function () { end(false); };
     u.onstart = function () { soundStarted(); };
     u.onboundary = function (e) { if (!e.name || e.name === "word") lidWord(); };
@@ -1309,7 +1337,7 @@
       return;
     }
     micAway();
-    text = speakable(text);
+    text = sayNumbers(speakable(text));
     // No browser voice for this language on this device: the server's voice reads it.
     var server = !!serverTts && (useServerVoice() || (canSpeak && scriptLang(text) && !voiceFor(text)));
     if (!text || (!canSpeak && !server)) { if (onDone) onDone(); return; }
@@ -1346,7 +1374,16 @@
   // The customer's language for these short lines: the one they picked, the
   // script they used, what Whisper heard, or Hinglish words in English letters.
   function lineLang(text) {
-    var lang = chosenLang.code !== "auto" && chosenLang.code !== "en" ? chosenLang.code : scriptLang(text);
+    var lang = chosenLang.code !== "auto" && chosenLang.code !== "en" ? chosenLang.code : "";
+    // A few letters of another script ("अ") don't change the chat's language; a sentence does.
+    var sl = scriptLang(text);
+    if (!lang && sl && (!chatLang || (text.match(/[^\s\u0000-\u024F]/g) || []).length >= 8)) lang = sl;
+    if (!lang && chatLang) lang = { english: "en", hinglish: "hinglish", hindi: "hi", marathi: "mr", bengali: "bn", tamil: "ta", telugu: "te", gujarati: "gu", kannada: "kn", malayalam: "ml" }[chatLang];
+    // Hindi speech is answered in Hinglish (server.js replyLanguage), so its short lines are too.
+    if (lang === "hi" && chosenLang.code !== "hi") lang = "hinglish";
+    // Words in English letters say more than the label: English is English.
+    var hiWords = (text.match(/\b(hai|hain|chahiye|kya|mujhe|kitna|kitne|kaun|kaunsa|nahi|wala|wali|mein|batao|dikhao|karo|accha|achha)\b/gi) || []).length;
+    if (!lang && /[a-z]/i.test(text) && (text.match(/[a-z]+/gi) || []).length >= 3 && !hiWords) lang = "en";
     if (!lang && /^(hindi|marathi|bengali|tamil|telugu|gujarati|kannada|malayalam)$/i.test(heardLang)) lang = { hindi: "hinglish", marathi: "mr", bengali: "bn", tamil: "ta", telugu: "te", gujarati: "gu", kannada: "kn", malayalam: "ml" }[heardLang.toLowerCase()];
     if (!lang) lang = (text.match(/\b(hai|hain|chahiye|kya|mujhe|kitna|kitne|kaun|kaunsa|nahi|wala|wali|mein|batao|dikhao|karo|accha|achha)\b/gi) || []).length >= 2 ? "hinglish" : "en";
     return lang;
@@ -1441,6 +1478,8 @@
     var w = words(heard), sw = words(speakable(replyText || ""));
     var said = {};
     sw.forEach(function (x) { said[x] = 1; });
+    // A word a customer adds to an answer ("on gas please" to "...on gas?") isn't a misheard echo.
+    if (/^(please|pls|yes|yeah|yep|no|nope|only|haan|han|ji|sir|madam|ma'am|ok|okay|thanks|bhai|na|nahi|hi|hai)$/.test(w[w.length - 1])) return false;
     if (w.length > 2 && !said[w[w.length - 1]]) w = w.slice(0, -1);
     if (w.length < 2 || w.length > sw.length) return false;
     var tail = sw.slice(-w.length);
@@ -2052,6 +2091,7 @@
       body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, lang: chosenLang.name || undefined, focus: focusUrl(), turnCheck: true }),
       signal: p.aborter ? p.aborter.signal : undefined,
     }).then(async function (res) {
+      noteLang(res);
       if (!res.ok || !res.body) return "error";
       var reader = res.body.getReader(), dec = new TextDecoder(), got = "";
       while (!got) {
@@ -2173,6 +2213,16 @@
   // answered (pendingLevel: the turn just sent, until the server says it was
   // meant for the assistant). Someone else talking nearby doesn't teach it.
   var customerLevel = 0, pendingLevel = 0, notForMeRun = 0;
+  // The chat's language, as the server decided it from the customer's words
+  // (X-Reply-Lang). The listener is opened in it from the next turn on, so a
+  // chat that started in English stays written down in English ("umm", "a").
+  var chatLang = "";
+  var SCRIBE_CODE = { english: "en", hinglish: "hi", hindi: "hi", marathi: "mr", bengali: "bn", tamil: "ta", telugu: "te", gujarati: "gu", kannada: "kn", malayalam: "ml" };
+  function scribeLang() { return chosenLang.code !== "auto" ? chosenLang.code : SCRIBE_CODE[chatLang] || ""; }
+  function noteLang(res) {
+    var l = res && res.headers && res.headers.get("X-Reply-Lang");
+    if (l && SCRIBE_CODE[l]) chatLang = l;
+  }
   var ISO = { en: "english", eng: "english", hi: "hindi", hin: "hindi", ur: "hindi", urd: "hindi", bn: "bengali", ben: "bengali", ta: "tamil", tam: "tamil", te: "telugu", tel: "telugu", mr: "marathi", mar: "marathi", gu: "gujarati", guj: "gujarati", kn: "kannada", kan: "kannada", ml: "malayalam", mal: "malayalam" };
   var SCRIBE_RATES = [8000, 16000, 22050, 24000, 44100, 48000];
   function useCloud() { return cloudOn && !cloudBroken && !!window.WebSocket && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
@@ -2186,9 +2236,21 @@
     try { if (c.ws) c.ws.close(); } catch (e) {}
   }
   function openCloud() {
+    // Opened in another language than the chat's: a new connection in the
+    // chat's language. Only the connection is swapped: whoever is asking for
+    // it now (a turn, or the interrupt listener) gets the new one.
+    // Only an idle one: a connection still carrying their words (talking over
+    // the answer, then on into their turn) keeps them; the swap waits a turn.
+    if (cloud && !cloud.sending && cloud.lang !== scribeLang()) {
+      var old = cloud;
+      cloud = null;
+      clearInterval(old.keep);
+      old.sending = false; old.onMessage = null; old.onFail = null;
+      try { if (old.ws) old.ws.close(); } catch (e) {}
+    }
     if (cloud && cloud.ws && cloud.ws.readyState === 1) return Promise.resolve(cloud);
     if (cloud && cloud.opening) return cloud.opening;
-    var c = cloud = { ws: null, sending: false, pcm: [], pcmLen: 0, lastSent: 0, rate: 16000, onMessage: null, onFail: null };
+    var c = cloud = { ws: null, sending: false, pcm: [], pcmLen: 0, lastSent: 0, rate: 16000, onMessage: null, onFail: null, lang: scribeLang() };
     function send(int16, commit) {
       if (!c.ws || c.ws.readyState !== 1) return;
       var bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength), bin = "";
@@ -2240,7 +2302,7 @@
       return r.json();
     }).then(function (j) {
       return new Promise(function (ok, bad) {
-        var url = j.url + "&token=" + encodeURIComponent(j.token) + "&audio_format=pcm_" + c.rate + (chosenLang.code !== "auto" ? "&language_code=" + chosenLang.code : "");
+        var url = j.url + "&token=" + encodeURIComponent(j.token) + "&audio_format=pcm_" + c.rate + (c.lang ? "&language_code=" + c.lang : "");
         var ws = c.ws = new WebSocket(url), started = false;
         var t = setTimeout(function () { bad(new Error("no session")); try { ws.close(); } catch (e) {} }, 7000);
         ws.onmessage = function (e) {
@@ -2395,6 +2457,9 @@
     stopSpeaking();
     stopBarge();
     if (!recorder) startRecorder();
+    // A new turn: the language heard last time doesn't carry over (a "Hindi"
+    // label stuck to the next turns and their answers came in Hindi).
+    heardLang = "";
     var turn = { done: false, partial: "", idle: null, safety: null, c: null };
     listening = {
       cloud: turn,
@@ -2605,6 +2670,7 @@
     stopSpeaking();
     learnPause(pauseWait - 40);
     learnCheck(checkDelay - 20);
+    heardLang = "";
     var turn = { text: "", done: false, rec: null, idle: null, ready: false, failures: 0, quickEnds: 0 };
     listening = turn;
     micBtn.classList.add("live");
@@ -3076,7 +3142,7 @@
           signal: aborter ? aborter.signal : undefined,
         });
         if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; problem("chat_failed", "status " + res.status + ": " + full.slice(0, 120)); }
-        else { reader = res.body.getReader(); dec = new TextDecoder(); }
+        else { noteLang(res); reader = res.body.getReader(); dec = new TextDecoder(); }
       }
       if (reader) {
         if (mode === "voice") setStatus(bargeOn() || cloudBargeOn() ? "Speaking… say \"stop\" or tap ■" : "Speaking… tap ■ or here to stop");
@@ -3281,7 +3347,7 @@
   });
   $(".reset").onclick = function () {
     setVoiceMode(false); stopSpeaking();
-    history = []; save(); renderAll();
+    history = []; chatLang = ""; heardLang = ""; save(); renderAll(); // a new chat starts its language afresh
   };
   if (speakerBtn) speakerBtn.onclick = function () {
     unlockAudio();

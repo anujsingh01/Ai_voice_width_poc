@@ -5,7 +5,7 @@
 // model starts from real store data instead of guessing from memory, and it can
 // still search more with the tools.
 
-import { runTool, categoryList } from "./tools.js";
+import { runTool, categoryList, notSold } from "./tools.js";
 
 export const plannerPrompt = (index) => `You plan product searches for the shopping assistant of the TTK Prestige online store (Indian kitchenware: pressure cookers, cookware, gas stoves, induction cooktops, mixer grinders, appliances).
 
@@ -96,6 +96,9 @@ function rareTitleWords(index, text) {
   return [...new Set(String(text).toLowerCase().match(/[a-z]{5,}/g) ?? [])].filter((w) => (titleWords.get(w) ?? 0) >= 1 && titleWords.get(w) <= 12 && (textWords.get(w) ?? 0) <= 25 && !RARE_SKIP.has(w));
 }
 const RARE_SKIP = new Set(["small", "large", "medium", "black", "white", "silver", "orange", "green", "yellow", "brown", "daily", "family", "people", "kitchen", "house", "gift", "under", "budget", "cheap", "something", "would", "which", "about", "there", "their", "please", "thanks", "chahiye", "mujhe", "kaunsa", "accha", "achha", "wala", "batao", "dikhao", "litre", "litres", "steel", "glass", "stove"]);
+// Needs the planner has answered with "we don't make that" ("clean my sofa and
+// car seats": the store's vacuum cleaners do it).
+const NEED_WORDS = /\b(sofas?|couch|upholstery|car\s+seats?|carpets?|curtains?|mattress|cobwebs?)\b/i;
 export function runPlan(index, plan, latest = "") {
   const parts = [];
   // Cheapest, or the price of a kind of product ("kettle price?"), where the
@@ -108,6 +111,13 @@ export function runPlan(index, plan, latest = "") {
   const asked = plan.searches.map((x) => String(x?.query ?? "").toLowerCase()).join(" ");
   const rare = rareTitleWords(index, latest).filter((w) => !asked.includes(w));
   if (rare.length && plan.searches.length < 3 && !plan.focus && !plan.contact && !plan.ready && plan.stage !== "service") plan = { ...plan, searches: [...plan.searches, { query: rare.slice(0, 2).join(" ") }] };
+  // "Lunch box for office": the planner ran no search, and the answer invented
+  // tiffins. Something we don't sell is looked up, so the answer says so.
+  if (!plan.searches.length && !plan.focus && !plan.contact && !plan.ready && (notSold(latest) || NEED_WORDS.test(latest))) plan = { ...plan, searches: [{ query: latest }] };
+  // "Built-in hob with 3 burners" was searched as "gas stove 3 burner", and the
+  // answer said we don't carry hobs. A hob they asked for is searched as a hob.
+  const burners = (latest.match(/\b(\d)\s*-?\s*burners?\b/i) ?? [])[1];
+  if (/\b(hobs?|built[- ]?in)\b/i.test(latest) && !/\bhob/i.test(asked) && !plan.focus && !plan.contact && plan.searches.length < 3) plan = { ...plan, searches: [...plan.searches, { query: `${burners ? `${burners} burner ` : ""}hob` }] };
   for (let s of plan.searches) {
     if (!s || typeof s.query !== "string" || (!s.query.trim() && s.sort !== "discount_high_to_low" && s.sort !== "newest")) continue;
     s = { ...s };
@@ -121,7 +131,9 @@ export function runPlan(index, plan, latest = "") {
     // keep the kind of product ("Gas Stove") unless they asked for that type.
     if (typeof s.category === "string") {
       const levels = s.category.split(">").map((x) => x.trim()).filter(Boolean);
-      s.category = levels.length > 2 && !latest.toLowerCase().includes(levels.at(-1).toLowerCase()) ? levels[1] : levels.at(-1) ?? "";
+      // When they did ask for that type, "Stainless Steel" alone is also cookware's
+      // category: keep "Gas Stove > Stainless Steel".
+      s.category = levels.length > 2 && !latest.toLowerCase().includes(levels.at(-1).toLowerCase()) ? levels[1] : levels.length > 2 ? levels.slice(-2).join(" > ") : levels.at(-1) ?? "";
     }
     // A few results each, so the answer stays focused; a list asked for (s.list, server.js) gets 10.
     const { list, ...rest } = s;

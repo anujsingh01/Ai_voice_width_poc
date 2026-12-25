@@ -114,13 +114,15 @@ function feature(d, s, label) {
 }
 
 // reply: { text, docs } or null for the AI. plan: from fastlane.js; latest: what they said.
-export function fastReply(index, plan, latest, { voice = false, lastReply = "" } = {}) {
+// hinglish: the chat's language (server.js replyLanguage); "paanch litre" after
+// a Hinglish turn says nothing by itself and was answered in English.
+export function fastReply(index, plan, latest, { voice = false, lastReply = "", hinglish } = {}) {
   if (!plan?.fast) return null;
   spoken = voice;
-  if (plan.ready) return readyReply(index, latest, lastReply, plan.shopper?.for);
+  if (plan.ready) return readyReply(index, latest, lastReply, plan.shopper?.for, hinglish);
   const main = plan.searches[0];
   const shopper = plan.shopper ?? {};
-  const hi = HINGLISH.test(latest);
+  const hi = hinglish ?? HINGLISH.test(latest);
   const label = shopper.for;
   const cooker = label === "pressure cooker";
   const cookware = ["tawa", "kadai", "fry pan"].includes(label);
@@ -181,7 +183,7 @@ export function fastReply(index, plan, latest, { voice = false, lastReply = "" }
 // They've decided ("I'll take it", or yes to "Shall we go with this one?"):
 // how to buy, with the store's own delivery and payment terms (its FAQ and
 // payment pages: free delivery above ₹500, cash on delivery for ₹500-10,000).
-function readyReply(index, latest, lastReply, kind) {
+function readyReply(index, latest, lastReply, kind, hinglish) {
   const said = String(lastReply);
   const linked = said.match(/\[([^\]]+)\]\((https:\/\/[^)]+)\)/);
   const amounts = [...said.matchAll(/₹([\d,]+)|([\d,]{3,}) rupees/g)].map((m) => ({ at: m.index, n: Number((m[1] ?? m[2]).replace(/,/g, "")) }));
@@ -200,8 +202,8 @@ function readyReply(index, latest, lastReply, kind) {
     d = x; price = hit.n; name = short + (size ? ` ${size[1]}` : "");
     break;
   }
-  const what = d && name && price ? (/\b(rahega|dikhaun|dabaiye|chalega)\b/.test(lastReply) || HINGLISH.test(latest) ? `${name}, ${inr(price)} mein.` : `the ${name} at ${inr(price)}.`) : "";
-  const hi = HINGLISH.test(latest) || /\b(rahega|dikhaun|dabaiye|lein)\b/.test(lastReply);
+  const what = d && name && price ? (hinglish ?? (/\b(rahega|dikhaun|dabaiye|chalega)\b/.test(lastReply) || HINGLISH.test(latest)) ? `${name}, ${inr(price)} mein.` : `the ${name} at ${inr(price)}.`) : "";
+  const hi = hinglish ?? (HINGLISH.test(latest) || /\b(rahega|dikhaun|dabaiye|lein)\b/.test(lastReply));
   turn++;
   // The store's terms are the same however the reply is read: ₹500, ₹10,000.
   const free = price > 500, cod = price >= 500 && price <= 10000;
