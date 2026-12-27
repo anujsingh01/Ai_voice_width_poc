@@ -1,0 +1,2166 @@
+{
+ "engine": "claude (demo: Claude app, Sonnet)",
+ "made": "2026-12-25T11:03:22.503Z",
+ "answersFrom": "2026-12-05 to 2026-12-24",
+ "results": {
+  "cooker-2": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cooker-4": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cooker-6": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cooker-induction": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cooker-followup": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cooker-steel": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cooker-compare": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cooker-compare-hi": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "steel-cheapest": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "mixer-batter": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "mixer-compare": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "mixer-cheap": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "stove-small": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "stove-budget": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "stove-followup": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "induction-cooktop": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "tawa": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "kadai": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "kettle": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "hindi": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "stock": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "gift": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "whistle": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "gasket": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "return": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "damaged": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "cancel": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "delivery": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "warranty": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "angry": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "human": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "offtopic": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "voice-cooker": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-induction-save": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-mixer-power": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-alone": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-nonstick-health": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-airfryer": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-chimney": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-cod": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-coffee": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-newhome": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-dosa-gift": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-ha-vs-ns": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "free-powercut": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "sale-expensive": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "sale-think": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "sale-competitor": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "sale-browsing": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "sale-decided": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "sale-stove": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "conv-newcouple": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "conv-mom": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "conv-voice": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "eng-memory": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "eng-close": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "eng-close-hi": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "eng-objection": {
+   "set": "questions",
+   "ok": false,
+   "flags": [
+    "price ₹5295 not from a linked product (check which product)",
+    "price ₹2410 not from a linked product (check which product)"
+   ],
+   "from": "2026-12-22"
+  },
+  "eng-gift": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "eng-new": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "eng-voice-close": {
+   "set": "questions",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-22"
+  },
+  "c-2people": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-3people-hi": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-6people": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-steel-3l": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-induction-5l": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-budget": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-hard-anodised": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-big-10l": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-outer-lid": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "c-svachh": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-kadai-gas": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-dosa-tawa": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-fry-pan-ind": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-cast-iron-kadai": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-triply": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-cookware-set": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-idli": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "w-roti-tawa": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-mixer-4000": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-mixer-750": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-induction-3000": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-stove-3b": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-stove-steel": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-kettle": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-airfryer": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-otg": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-chimney": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-rice-cooker": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-sandwich": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-hand-blender": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-iron": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "a-wet-grinder": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "x-cooker-followups": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "x-mixer-followups": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "x-stove-followups": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "x-kadai-followups": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "x-tawa-cheaper": {
+   "set": "hundred",
+   "ok": false,
+   "flags": [
+    "price ₹999 matches no product"
+   ],
+   "from": "2026-12-05"
+  },
+  "f-gas-only-tawa": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "f-gas-only-kadai": {
+   "set": "hundred",
+   "ok": false,
+   "flags": [
+    "range claim: \"All three Omega Select Plus kadais\""
+   ],
+   "from": "2026-12-05"
+  },
+  "f-iron-gas": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "f-budget-keep": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "k-compare-cookers": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "k-compare-mixers": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "k-compare-stoves": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "k-compare-tawa": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "s-expensive": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "s-hawkins": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "s-think": {
+   "set": "hundred",
+   "ok": false,
+   "flags": [
+    "price ₹2020 not from a linked product (check which product)"
+   ],
+   "from": "2026-12-05"
+  },
+  "s-buy": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "p-delivery": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "p-cod": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "p-return": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "p-warranty-claim": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "p-order": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "p-gasket": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "p-whistle": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-hindi": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-hinglish": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-tamil": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-malayalam": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-telugu": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-bengali": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-kannada": {
+   "set": "hundred",
+   "ok": false,
+   "flags": [
+    "sales: no next step at the end"
+   ],
+   "from": "2026-12-05"
+  },
+  "l-gujarati": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "l-marathi": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "v-cooker": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "v-mixer": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "v-followup": {
+   "set": "hundred",
+   "ok": false,
+   "flags": [
+    "sales: no product recommended"
+   ],
+   "from": "2026-12-05"
+  },
+  "e-hi": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-human": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-fridge": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-microwave": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-offers": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-new": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-gift": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-first-kitchen": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-power-cut": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "e-water-purifier": {
+   "set": "hundred",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-05"
+  },
+  "pol-emi": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-emi-min": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-intl-ship": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-intl-card": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-upi": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-cod-limit": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-cod-combine": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-free-delivery": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-wrong-size": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-return-store": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-return-window": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-cancel-partial": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-track": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-service": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-warranty-reg": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-spares": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-loyalty": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-offers-club": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-price-change": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-history": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pol-dealer": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-flipon": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-castlite": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-triply-kadai": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-kettle-smart": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-vista": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-pwg09": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-airchef": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-typhoon": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-pic20wiz": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-egg": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-yogurt": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-roti-maker": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-chopper": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-waffle": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-paniyaram": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-bbq": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-premia750": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-leak-chimney": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-whistle-induction": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-atlas-neo": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-bottle": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "prod-digi-otg": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-biryani": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-tadka": {
+   "set": "website",
+   "ok": false,
+   "flags": [
+    "price ₹550 not from a linked product (check which product)"
+   ],
+   "from": "2026-12-24"
+  },
+  "need-milk": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-handi": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-grill": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-toaster": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-mop": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-iron-dry": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-veggie": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-knife": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-hostel": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-multi-kettle": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-casserole": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-dhokla": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-saucepan": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-juicer": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-glass-kettle": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "need-hob": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "edge-idli-oos": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "edge-separator": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "edge-dishwasher": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "edge-ozonizer": {
+   "set": "website",
+   "ok": false,
+   "flags": [
+    "sales: no product recommended"
+   ],
+   "from": "2026-12-24"
+  },
+  "edge-pressure-pan": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "edge-lunchbox": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "edge-appam": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "edge-oos-named": {
+   "set": "website",
+   "ok": false,
+   "flags": [
+    "name said twice (plain, then as a link in brackets)"
+   ],
+   "from": "2026-12-24"
+  },
+  "multi-chimney": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-airfryer": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-wetgrinder": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-kettle": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-rice": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-flask": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-gift": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-no-nonstick": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-induction-compare": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-sandwich-close": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-amazon": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-hinglish-stove": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "multi-emi": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-hi-kadai": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-hi-mixer": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-hinglish-iron": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-hinglish-return": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-ta-cooker": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-te-mixer": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-kn-tawa": {
+   "set": "website",
+   "ok": false,
+   "flags": [
+    "sales: no next step at the end"
+   ],
+   "from": "2026-12-24"
+  },
+  "lang-ml-kettle": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-mr-cooker": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "lang-bn-induction": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-chimney": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-kettle": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-cooker-close": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-emi": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-english": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-hindi": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-service": {
+   "set": "website",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "voice-compare": {
+   "set": "website",
+   "ok": false,
+   "flags": [
+    "voice reply long (67 words)"
+   ],
+   "from": "2026-12-24"
+  },
+  "p2-store-near": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-cancel-time": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-refund-days": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-delivery-days": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-invoice": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-address-change": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-damaged": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-genuine": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-privacy": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-customer-care": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-bulk": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-exchange-old": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-warranty-claim": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-festival-offer": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-espresso": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-phb5": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-clipon-mini": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-edge900": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-typhoon07": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-atlas-plus": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-astra": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-knife-set": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-gas-lighter": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-pic29": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-iris-plus": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-nakshatra-v2": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-castiron-kadai": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-svachh-3l": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-deluxe-alpha": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-pkoss": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-crysta": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-prwo": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-thermopro": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-marvel": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "p2-premia-hob": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-coffee": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-baby": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-smoothie": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-small-family-cooker": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-big-family": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-bachelor": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-cake": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-chapati": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-gift-mother": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-office-tea": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-pakoda": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-healthy": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-cleaning": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-wrinkle": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-chutney": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-steel-cooker": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-kids-bottle": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-rental": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-dosa-batter-small": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "n2-sandwich-grill": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-purifier": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-idli-cooker": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-dustbin": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-ladder": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-microwave": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-fridge": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-gibberish": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-competitor": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "e2-whistle-buy": {
+   "set": "website2",
+   "ok": false,
+   "flags": [
+    "sales: no product recommended"
+   ],
+   "from": "2026-12-24"
+  },
+  "e2-gasket-size": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-mixer": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-cooker-close": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-stove": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-induction-budget": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-airfryer-size": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-kettle-change": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-chimney-detail": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-tawa-compare": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-cookware-set": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-blender-close": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-return-after": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-bottle-gift": {
+   "set": "website2",
+   "ok": false,
+   "flags": [
+    "price ₹1380 not from a linked product (check which product)"
+   ],
+   "from": "2026-12-24"
+  },
+  "m2-sandwich-change": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-rice-hinglish": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "m2-oos-alt": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-hi-cooker": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-hi-return": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-hinglish-tawa": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-hinglish-chimney": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-ta-mixer": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-te-kettle": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-kn-cooker": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-mr-stove": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-gu-kadai": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "l2-bn-cooker": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-cooker": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-mixer": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-return": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-stove-close": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-hindi-kettle": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-tawa": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-airfryer": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-track": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-chimney-budget": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "v2-callback": {
+   "set": "website2",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "la-hindi-speech": {
+   "set": "language-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "la-hinglish-latin": {
+   "set": "language-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "la-accent-english": {
+   "set": "language-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "la-english-devanagari": {
+   "set": "language-ai",
+   "ok": false,
+   "flags": [
+    "voice reply long (61 words)"
+   ],
+   "from": "2026-12-24"
+  },
+  "la-haan-english": {
+   "set": "language-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "la-short-hinglish": {
+   "set": "language-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "la-ask-english": {
+   "set": "language-ai",
+   "ok": false,
+   "flags": [
+    "sales: no next step at the end"
+   ],
+   "from": "2026-12-24"
+  },
+  "la-ask-hindi-text": {
+   "set": "language-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "la-menu-hindi": {
+   "set": "language-ai",
+   "ok": false,
+   "flags": [
+    "price ₹2905 not from a linked product (check which product)"
+   ],
+   "from": "2026-12-24"
+  },
+  "la-marathi-voice": {
+   "set": "language-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pr-gst": {
+   "set": "price-ai",
+   "ok": false,
+   "flags": [
+    "sales: no next step at the end"
+   ],
+   "from": "2026-12-24"
+  },
+  "pr-final": {
+   "set": "price-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pr-discount": {
+   "set": "price-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pr-gst-text": {
+   "set": "price-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  },
+  "pr-hinglish": {
+   "set": "price-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-24"
+  }
+ }
+}

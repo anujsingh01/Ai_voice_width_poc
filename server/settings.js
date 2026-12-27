@@ -6,7 +6,9 @@
 import fs from "node:fs";
 
 const FIELDS = {
-  MODE: /^(demo|live)$/,
+  MODE: /^(demo|live|local)$/,
+  LOCAL_LLM_URL: /^https?:\/\/[\w.\-]+(:\d{2,5})?(\/[\w.\-\/]*)?$/,
+  LOCAL_LLM_MODEL: /^[\w.:\/\-]{1,100}$/,
   ANTHROPIC_API_KEY: /^sk-ant-[\w-]{20,200}$/,
   GOOGLE_TTS_API_KEY: /^[\w-]{20,200}$/,
   ELEVENLABS_API_KEY: /^[\w-]{20,200}$/,

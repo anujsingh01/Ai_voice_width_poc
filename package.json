@@ -12,7 +12,8 @@
     "warm": "node --env-file-if-exists=.env server/warm.js",
     "exam": "node test/exam.mjs",
     "voice": "node test/voice-run.mjs",
-    "fastlane": "node test/fastlane.mjs"
+    "fastlane": "node test/fastlane.mjs",
+    "model-exam": "node test/model-exam.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -2,6 +2,8 @@
 
 Status: **OK** = handled and tested · **GAP** = not handled yet · **CHECK** = handled, needs a voice test
 
+Every fix here is in the repository as rules, code or a test question, never only in the answer cache or a server setting, so it moves to any model, including a local one (LOCAL-LLM.md). After a new test set: add it to `SETS` in `test/model-exam.mjs`.
+
 ## 1. Language: the reply matches the language the customer speaks
 
 Decided in one place, `replyLanguage` in server/server.js, from the customer's own words each turn; the listener's language label is only a fallback. Checked by `node test/language.mjs` (no AI) and `test/language-ai.json` (answers).

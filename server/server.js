@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import crypto from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
+import { localChat, localModel, localFastModel, localCheck } from "./local-llm.js";
 import { ProductIndex, formatDoc, tokenize, wantsDetail, inductionOk } from "./search.js";
 import { TOOLS, runTool, categoryList } from "./tools.js";
 import { plannerPrompt, plannerInput, parsePlan, runPlan } from "./planner.js";
@@ -104,7 +105,13 @@ const guard = new Guard([path.join(here, "..", "public", "widget.js"), path.join
 const review = new Review(path.join(here, "..", "data", "answers"), index, (input) => gradeAnswer(input));
 // "demo" answers through the Claude app on this computer (free, for showing it);
 // "live" through the API key. Without a key it is always demo.
-const mode = () => (process.env.MODE !== "demo" && process.env.ANTHROPIC_API_KEY ? "live" : "demo");
+// "local" through a model on our own machine (local-llm.js, LOCAL-LLM.md):
+// the same rules, tools and checks, only another model writing the words.
+const mode = () => (process.env.MODE === "local" ? "local" : process.env.MODE !== "demo" && process.env.ANTHROPIC_API_KEY ? "live" : "demo");
+// Which model writes the answers, for the answer cache: a saved Claude answer
+// is never served as a local model's answer (and the other way round), so a
+// model is always measured on its own words.
+const engineTag = () => (mode() === "local" ? [`local:${localModel()}`] : []);
 let client = null, clientKey = null;
 function api() {
   if (process.env.ANTHROPIC_API_KEY !== clientKey) {
@@ -571,8 +578,8 @@ async function handleChat(req, res) {
   // shopper and what a good salesperson does at this step of the sale.
   const style = styleFor(visitor);
   const note = style === "engine" && !callbackTurn ? salesNote(plan, voice, messages.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : "";
-  const answerKey = qKey && `${style}|${voice ? "voice" : "text"}|${lang}|${qKey}`;
-  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, languageNote(lang, voice, chosen));
+  const answerKey = qKey && `${engineTag().map((t) => `${t}|`).join("")}${style}|${voice ? "voice" : "text"}|${lang}|${qKey}`;
+  const inputs = answerKey && fingerprint(SYSTEM, REMINDER, REMINDER_VOICE, VOICE_NOTE, found, note, languageNote(lang, voice, chosen), ...engineTag());
   const stored = answerKey && answers.get(answerKey, inputs);
   if (stored) {
     info.source = "ready";
@@ -623,6 +630,8 @@ async function handleChat(req, res) {
 
   // English letters (Hinglish too): see BADHIYA.
   res.focusDoc = focusDoc;
+  res.question = last.content;
+  res.spoken = body.mode === "voice";
   res.wantsList = listOf;
   res.latin = latinReply;
   res.writeHead(200, {
@@ -640,6 +649,10 @@ async function handleChat(req, res) {
     const cliModel = tier === "fast" ? CLI_FAST_MODEL : CLI_MODEL;
     return answerWithCli(res, messages, body.mode === "voice", docs, cliModel, mark, (u) => log(cliModel, u), gone.signal);
   }
+  if (mode() === "local") {
+    const model = tier === "fast" ? localFastModel() : localModel();
+    return answerWithLocal(res, messages, voice, docs, model, mark, (u) => log(model, u), gone.signal);
+  }
 
   try {
     // Claude may search the store a few times before it answers; only its
@@ -647,7 +660,7 @@ async function handleChat(req, res) {
     const seen = [...docs];
     const used = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     let reply = "", final, model;
-    const links = linkFixer(seen, res.latin);
+    const links = linkFixer(seen, res.latin, res.spoken);
     // The customer kept talking or closed the chat: stop paying for this answer.
     let stream;
     gone.signal.addEventListener("abort", () => stream?.abort());
@@ -754,7 +767,9 @@ function romanize(word) {
   return out;
 }
 const romanizeText = (text) => text.replace(/[A-Za-z]*[\u0900-\u097F][\u0900-\u097FA-Za-z]*/g, romanize);
-function linkFixer(seen, latin = false) {
+// spoken: a voice reply is read aloud, so a link the model wrote anyway
+// (smaller models do) keeps only its words; its product still gets a card.
+function linkFixer(seen, latin = false, spoken = false) {
   // pending: text not yet sent; held: "[link text" waiting for its URL to be checked.
   let pending = "", held = "", inUrl = false;
   function fix(url, text) {
@@ -771,7 +786,8 @@ function linkFixer(seen, latin = false) {
   const bare = (text) => (latin ? romanizeText(text) : text).replace(/https:\/\/shop\.ttkprestige\.com\/[^\s)\]]*[^\s)\].,!?]/g, (url) => {
     const d = index.product(url.split("#")[0]);
     if (d) seen.push(d);
-    return d ? `[${d.title.split(/\s+[|(]|,\s/)[0].trim()}](${url})` : url;
+    const name = d && d.title.split(/\s+[|(]|,\s/)[0].trim();
+    return d ? (spoken ? name : `[${name}](${url})`) : url;
   });
   function feed(chunk) {
     let out = "";
@@ -809,7 +825,11 @@ function linkFixer(seen, latin = false) {
         // "[this link](url)", "[here](url)": the product's own name instead.
         const vague = /^\[\s*(this link|link|here|click here|this|this one|this product)\s*$/i.test(held);
         const named = good && vague && index.product(good.split("#")[0]);
-        out += good ? `${named ? `[${named.title.split(/\s+[|(]|,\s/)[0].trim()}` : held}](${good})` : held.slice(1);
+        if (spoken) {
+          const d = good && index.product(good.split("#")[0]);
+          if (d) seen.push(d);
+          out += named ? named.title.split(/\s+[|(]|,\s/)[0].trim() : held.slice(1);
+        } else out += good ? `${named ? `[${named.title.split(/\s+[|(]|,\s/)[0].trim()}` : held}](${good})` : held.slice(1);
         held = "";
       }
     }
@@ -1251,7 +1271,7 @@ const PLANNER = plannerPrompt(index);
 // searches themselves always run on the current catalogue.
 const plans = new Map();
 async function makePlan(messages, visitor, signal) {
-  const key = fingerprint(PLANNER, normalize(plannerInput(messages)));
+  const key = fingerprint(PLANNER, normalize(plannerInput(messages)), mode(), ...engineTag());
   if (plans.has(key)) return plans.get(key);
   const text = await askPlanner(messages, visitor, signal);
   if (parsePlan(text) && !signal?.aborted) {
@@ -1270,6 +1290,12 @@ async function askPlanner(messages, visitor, signal) {
     }, { signal });
     usage.message({ visitor, tier: "plan", model: r.model, mode: "text", usage: r.usage, firstMs: 0, totalMs: 0 });
     return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+  }
+  if (mode() === "local") {
+    const r = await localChat({ model: localFastModel(), system: PLANNER, messages: [{ role: "user", content: input }], maxTokens: 500, signal });
+    if (process.env.DEBUG) console.log(`local planner: ${r.usage.input_tokens} in, ${r.usage.output_tokens} out`);
+    usage.message({ visitor, tier: "plan", model: localFastModel(), mode: "text", usage: r.usage, firstMs: 0, totalMs: 0 });
+    return r.text;
   }
   const child = takePlanner();
   signal?.addEventListener("abort", () => child.kill());
@@ -1371,6 +1397,11 @@ async function gradeAnswer(input) {
     const g = parseGrade(r.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
     return g && { ...g, cost: Math.round(cost * 1e6) / 1e6 };
   }
+  if (mode() === "local") {
+    const r = await localChat({ model: localFastModel(), system: GRADER, messages: [{ role: "user", content: prompt }], maxTokens: 200 }).catch(() => null);
+    const g = r && parseGrade(r.text);
+    return g && { ...g, cost: 0 };
+  }
   const child = spawn(CLI, ["-p", "--model", CLI_FAST_MODEL, "--effort", "low", "--settings", JSON.stringify({ alwaysThinkingEnabled: false }), "--system-prompt", GRADER,
     "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"], { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], env: CLI_ENV });
   child.stdin.end(prompt);
@@ -1419,6 +1450,62 @@ async function handleStt(req, res) {
   }
 }
 
+// Local mode: the same tool loop as the API answer above (search, read the
+// results, answer), through a model on our own machine (local-llm.js).
+async function answerWithLocal(res, messages, voice, docs, model, mark, log, gone) {
+  const seen = [...docs];
+  const used = { input_tokens: 0, output_tokens: 0 };
+  const links = linkFixer(seen, res.latin, res.spoken);
+  const system = voice ? `${SYSTEM}\n\n${VOICE_NOTE}` : SYSTEM;
+  let reply = "", r;
+  try {
+    for (let round = 0; round < 5; round++) {
+      if (gone.aborted) return;
+      r = await localChat({
+        model, system, messages, signal: gone, maxTokens: 2048,
+        // The last round must answer.
+        tools: round === 4 ? [] : TOOLS,
+        onText: (delta) => {
+          const out = links.feed(delta);
+          if (!out) return;
+          mark();
+          reply += out;
+          res.write(out);
+        },
+      });
+      used.input_tokens += r.usage.input_tokens;
+      used.output_tokens += r.usage.output_tokens;
+      if (process.env.DEBUG) console.log(`local ${model} round ${round + 1}: ${r.usage.input_tokens} in, ${r.usage.output_tokens} out, ${r.toolUses.length} searches`);
+      if (r.stop !== "tool_use") break;
+      res.usedTools = true;
+      // Words written before a search were a guess: the widget clears them on \u001f.
+      links.end();
+      links.reset();
+      if (reply) { res.write("\u001f"); reply = ""; }
+      messages.push({ role: "assistant", content: [...(r.text ? [{ type: "text", text: r.text }] : []), ...r.toolUses] });
+      messages.push({
+        role: "user",
+        content: r.toolUses.map((b) => {
+          if (process.env.DEBUG) console.log(`  tool ${b.name} ${JSON.stringify(b.input)}`);
+          const out = runTool(index, b.name, b.input);
+          seen.push(...productsIn(out));
+          return { type: "tool_result", tool_use_id: b.id, content: out };
+        }),
+      });
+    }
+    const tail = links.end();
+    reply += tail;
+    res.write(tail);
+    log(used);
+    if (!reply.trim()) return res.end("Sorry, I'm having trouble answering right now. Please try again in a moment.");
+    res.end(cardTrailer(reply, seen, res.question ?? "", res.focusDoc, res.wantsList));
+  } catch (err) {
+    if (gone.aborted) return;
+    console.error("Local model error:", err.message);
+    res.end("\n\nSorry, I'm having trouble answering right now. Please try again in a moment.");
+  }
+}
+
 function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
   const transcript = messages
     .map((m) => {
@@ -1436,7 +1523,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
 
   let buf = "", reply = "", errText = "", used = null;
   const seen = [...docs];
-  const links = linkFixer(seen, res.latin);
+  const links = linkFixer(seen, res.latin, res.spoken);
   let fed = "";
   // No words or searches from the Claude app for a while (in a test it once waited 15 minutes, likely
   // held back by the account's usage limit): give up rather than leave the
@@ -1860,7 +1947,7 @@ function handleReport(req, res, url) {
 
 function settingsView() {
   return {
-    mode: mode(), modeSetting: process.env.MODE ?? "live",
+    mode: mode(), modeSetting: process.env.MODE ?? "live", localUrl: process.env.LOCAL_LLM_URL ?? "", localModel: localModel(),
     anthropicKey: mask(process.env.ANTHROPIC_API_KEY), googleKey: mask(process.env.GOOGLE_TTS_API_KEY),
     elevenKey: mask(process.env.ELEVENLABS_API_KEY), elevenVoice: elevenVoice(), elevenModel: elevenModel(),
     whatsappToken: mask(process.env.WHATSAPP_TOKEN), whatsappPhoneId: process.env.WHATSAPP_PHONE_ID ?? "",
@@ -1879,7 +1966,7 @@ async function handleSettings(req, res) {
   try {
     const b = await readJson(req);
     const { changed, warning } = saveSettings(ENV_FILE, {
-      MODE: b.mode, ANTHROPIC_API_KEY: b.anthropicKey, GOOGLE_TTS_API_KEY: b.googleKey,
+      MODE: b.mode, LOCAL_LLM_URL: b.localUrl, LOCAL_LLM_MODEL: b.localModel, ANTHROPIC_API_KEY: b.anthropicKey, GOOGLE_TTS_API_KEY: b.googleKey,
       ELEVENLABS_API_KEY: b.elevenKey === "clear" ? null : b.elevenKey, ELEVENLABS_VOICE_ID: b.elevenVoice, ELEVENLABS_MODEL: b.elevenModel,
       SONNET_BUDGET_USD: b.sonnetBudget, MONTHLY_BUDGET_USD: b.monthlyBudget, REPORT_TOKEN: b.password,
       WHATSAPP_TOKEN: b.whatsappToken === "clear" ? null : b.whatsappToken, WHATSAPP_PHONE_ID: b.whatsappPhoneId,
@@ -1935,6 +2022,9 @@ async function handleSettingsTest(req, res, url) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(`WhatsApp said: ${j.error?.message ?? r.status}`);
       ok = true; detail = `Works · sending from ${j.display_phone_number} (${j.verified_name}) · quality ${j.quality_rating ?? "unknown"}`;
+    } else if (which === "local") {
+      const ids = await localCheck();
+      ok = true; detail = `Model server works · ${localModel()} ready (${ids.length} models)`;
     } else if (which === "demo") {
       const out = await new Promise((resolve) => {
         const child = spawn(CLI, ["--version"], { stdio: ["ignore", "pipe", "ignore"] });
@@ -1998,7 +2088,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/api/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: true, pages: index.size, model: MODEL, fastModel: ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, ttsStream: !!tts(), listen: listenProvider() || false, stt: stt?.ready ? "whisper" : false }));
+    return res.end(JSON.stringify({ ok: true, pages: index.size, model: mode() === "local" ? localModel() : MODEL, fastModel: mode() === "local" ? localFastModel() : ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, ttsStream: !!tts(), listen: listenProvider() || false, stt: stt?.ready ? "whisper" : false }));
   }
   // The voice regression test (test/voice.html), only for this computer.
   if (req.method === "GET" && url.pathname === "/test/voice.html" && isLocal(req)) {
@@ -2017,7 +2107,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Chat server on http://localhost:${PORT}  (${index.size} pages indexed, model ${MODEL}${ROUTING ? `, simple questions on ${FAST_MODEL}` : ""})`);
+  console.log(`Chat server on http://localhost:${PORT}  (${index.size} pages indexed, ${mode() === "local" ? `local model ${localModel()} at ${process.env.LOCAL_LLM_URL || "http://127.0.0.1:11434/v1"}` : `model ${MODEL}${ROUTING ? `, simple questions on ${FAST_MODEL}` : ""}`})`);
   if (!index.size) console.warn("No scraped data yet - run `npm run scrape` first.");
   warmCli();
 });

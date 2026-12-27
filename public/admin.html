@@ -53,8 +53,10 @@
       <div class="modes">
         <label class="mode"><input type="radio" name="mode" value="demo"><b>Demo</b><small>Answers through the Claude app on this computer, with your Claude account. No API cost.</small></label>
         <label class="mode"><input type="radio" name="mode" value="live"><b>Live</b><small>Answers through the Anthropic API key. Needed for the website; billed per reply.</small></label>
+        <label class="mode"><input type="radio" name="mode" value="local"><b>Local model</b><small>Answers through a model on our own machine (Ollama, llama.cpp, vLLM). Same rules and tools; no API cost. See LOCAL-LLM.md.</small></label>
       </div>
       <div class="row" style="margin-top:10px"><button data-test="demo">Check Claude app</button><span class="result" id="r-demo"></span></div>
+      <div class="row" style="margin-top:10px"><input id="localUrl" autocomplete="off" placeholder="Model server: http://127.0.0.1:11434/v1"><input id="localModel" autocomplete="off" placeholder="Model, e.g. qwen3.5:9b"><button data-test="local">Check local model</button><span class="result" id="r-local"></span></div>
     </div>
 
     <div class="card">
@@ -143,10 +145,11 @@
       var r = $("r-save"); r.textContent = (ok ? "✓ " : "✗ ") + text; r.className = "result " + (ok ? "ok" : "bad");
     }
     function show(s) {
-      $("modePill").textContent = s.mode === "live" ? "Live (API)" : "Demo (Claude app)";
+      $("modePill").textContent = s.mode === "live" ? "Live (API)" : s.mode === "local" ? "Local model (" + s.localModel + ")" : "Demo (Claude app)";
       $("modePill").className = "pill " + s.mode;
       $("spent").textContent = "Spent this month: $" + s.spentThisMonth.toFixed(2) + " of $" + s.monthlyBudget + " · voice: " + s.voice;
-      document.querySelector('input[name=mode][value="' + (s.modeSetting === "demo" ? "demo" : "live") + '"]').checked = true;
+      document.querySelector('input[name=mode][value="' + (s.modeSetting === "demo" || s.modeSetting === "local" ? s.modeSetting : "live") + '"]').checked = true;
+      $("localUrl").value = s.localUrl || ""; $("localModel").value = s.localModel || "";
       $("anthropicKey").value = ""; $("googleKey").value = ""; $("elevenKey").value = ""; $("password").value = "";
       $("elevenKey").placeholder = s.elevenKey ? "Saved: " + s.elevenKey : "sk_…";
       $("elevenOff").style.display = s.elevenKey ? "" : "none";
@@ -209,6 +212,7 @@
     $("save").onclick = function () {
       var body = {
         mode: document.querySelector("input[name=mode]:checked").value,
+        localUrl: $("localUrl").value.trim(), localModel: $("localModel").value.trim(),
         anthropicKey: $("anthropicKey").value.trim(), googleKey: $("googleKey").value.trim(),
         elevenKey: $("elevenKey").value.trim(), elevenVoice: $("elevenVoice").value, elevenModel: $("elevenModel").value,
         sonnetBudget: $("sonnetBudget").value, monthlyBudget: $("monthlyBudget").value, password: $("password").value,
