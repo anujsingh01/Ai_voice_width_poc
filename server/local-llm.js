@@ -11,12 +11,31 @@
 //   LOCAL_LLM_URL         default http://127.0.0.1:11434/v1 (Ollama)
 //   LOCAL_LLM_MODEL       the answering model, e.g. qwen3.5:9b
 //   LOCAL_LLM_FAST_MODEL  planning step and answer check (default: the same)
-//   LOCAL_LLM_KEY         only if the model server asks for one
+//   LOCAL_LLM_KEY         only if the model server asks for one (sent as a
+//                         Bearer token and as "api-key", so hosted servers such
+//                         as Azure OpenAI, Groq, Together or OpenRouter work too)
 //   LOCAL_LLM_TIMEOUT_MS  give up on a silent model after this long (default 60000)
 
 export const localUrl = () => (process.env.LOCAL_LLM_URL || "http://127.0.0.1:11434/v1").replace(/\/+$/, "");
 export const localModel = () => process.env.LOCAL_LLM_MODEL || "qwen3.5:9b";
 export const localFastModel = () => process.env.LOCAL_LLM_FAST_MODEL || localModel();
+
+const headers = () => {
+  const key = process.env.LOCAL_LLM_KEY;
+  return { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}`, "api-key": key } : {}) };
+};
+
+// Model servers differ in which optional settings they accept. Ollama wants
+// think:false; OpenAI-style hosts refuse unknown fields, some newer models want
+// max_completion_tokens or no temperature. A refused setting is dropped and
+// remembered for this server, so no code change is needed for a new host.
+const adjust = new Map(); // url -> Set of adjustments that server needed
+const TWEAKS = [
+  ["no-think", /think|reasoning_effort|reasoning|unrecognized|unknown|extra (field|input)|not permitted|additional properties/i, (b) => { delete b.think; delete b.reasoning_effort; }],
+  ["no-stream-options", /stream_options/i, (b) => { delete b.stream_options; }],
+  ["max-completion", /max_tokens/i, (b) => { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; }],
+  ["no-temperature", /temperature/i, (b) => { delete b.temperature; }],
+];
 
 const textOf = (content) =>
   typeof content === "string" ? content : (content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
@@ -53,10 +72,10 @@ export const toOpenAITools = (tools) =>
 // server.js stays the same), the token counts and why it stopped.
 export async function localChat({ model, system, messages, tools, maxTokens = 2048, signal, onText }) {
   const timeout = AbortSignal.timeout(Number(process.env.LOCAL_LLM_TIMEOUT_MS) || 60000);
-  const res = await fetch(`${localUrl()}/chat/completions`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(process.env.LOCAL_LLM_KEY ? { authorization: `Bearer ${process.env.LOCAL_LLM_KEY}` } : {}) },
-    body: JSON.stringify({
+  const url = localUrl();
+  const done = adjust.get(url) ?? new Set();
+  const body = () => {
+    const b = {
       model,
       messages: toOpenAI(system, messages),
       ...(tools?.length ? { tools: toOpenAITools(tools) } : {}),
@@ -68,10 +87,25 @@ export async function localChat({ model, system, messages, tools, maxTokens = 20
       // like Claude here, they answer straight away.
       reasoning_effort: "none",
       think: false,
-    }),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  if (!res.ok) throw new Error(`local model ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    };
+    for (const [name, , fix] of TWEAKS) if (done.has(name)) fix(b);
+    return b;
+  };
+  let res;
+  for (let tries = 0; ; tries++) {
+    res = await fetch(`${url}/chat/completions`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify(body()),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (res.ok) break;
+    const err = await res.text();
+    const tweak = res.status === 400 && tries < TWEAKS.length && TWEAKS.find(([name, when]) => !done.has(name) && when.test(err));
+    if (!tweak) throw new Error(`local model ${res.status}: ${err.slice(0, 300)}`);
+    done.add(tweak[0]);
+    adjust.set(url, done);
+  }
 
   let text = "", raw = "", buf = "", finish = null, usage = null;
   const calls = [];
@@ -127,11 +161,20 @@ export async function localChat({ model, system, messages, tools, maxTokens = 20
   };
 }
 
-// Is the model server up, and does it have the model? For /api/health and the admin page.
+// Is the model server up, and does it have the model? For /api/health and the
+// admin page. Some hosts don't list their models; then one short reply decides.
 export async function localCheck() {
-  const r = await fetch(`${localUrl()}/models`, { signal: AbortSignal.timeout(3000), headers: process.env.LOCAL_LLM_KEY ? { authorization: `Bearer ${process.env.LOCAL_LLM_KEY}` } : {} });
-  if (!r.ok) throw new Error(`model server said ${r.status}`);
-  const ids = ((await r.json()).data ?? []).map((m) => m.id);
-  if (!ids.includes(localModel())) throw new Error(`model ${localModel()} isn't on the model server (it has: ${ids.slice(0, 8).join(", ") || "none"})`);
-  return ids;
+  let ids = [];
+  try {
+    const r = await fetch(`${localUrl()}/models`, { signal: AbortSignal.timeout(5000), headers: headers() });
+    if (r.ok) ids = ((await r.json()).data ?? []).map((m) => m.id);
+  } catch {}
+  // Ollama lists "prestige-local:latest" for "prestige-local".
+  if (ids.some((id) => id === localModel() || id === `${localModel()}:latest`)) return ids;
+  try {
+    await localChat({ model: localModel(), messages: [{ role: "user", content: "Say OK." }], maxTokens: 5 });
+    return ids.length ? ids : [localModel()];
+  } catch (e) {
+    throw new Error(`model ${localModel()} doesn't answer at ${localUrl()} (${e.message.slice(0, 160)})${ids.length ? `; the server has: ${ids.slice(0, 8).join(", ")}` : ""}`);
+  }
 }

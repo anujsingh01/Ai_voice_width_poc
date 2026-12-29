@@ -2,6 +2,24 @@
 
 **The promise:** everything we teach the assistant moves to any new model as it is. We never train the same thing twice.
 
+## Quick start: the whole move in five commands
+
+```bash
+sudo MODEL=<model> bash deploy/local-llm/setup.sh
+```
+
+```bash
+LOCAL_LLM_URL=<url>/v1 LOCAL_LLM_MODEL=prestige-local npm run llm-check
+```
+
+Then set `MODE=local`, `LOCAL_LLM_URL`, `LOCAL_LLM_MODEL` in `app.env` (or on `/admin.html` → Mode → Local model), and prove it:
+
+```bash
+node test/model-exam.mjs --base https://<site>
+```
+
+Going back: `MODE=live`. The sections below explain each step.
+
 ## Why does nothing need to be trained again?
 
 - We never trained Claude itself. Claude's own model was never changed and stores nothing of ours.
@@ -49,18 +67,14 @@ Each has three ways to run, chosen by one setting, `MODE`:
 | `demo` | The Claude app on the Mac, signed in | No API cost | Training on the Mac |
 | `local` | A model on our own machine (`server/local-llm.js`) | No API cost; the cost is the machine | The future |
 
-- Local mode uses the standard chat API that every local model server offers: Ollama, llama.cpp, vLLM, LM Studio.
+- Local mode uses the standard chat API that every local model server offers: Ollama, llama.cpp, vLLM, LM Studio. Hosted servers with the same API work too (set `LOCAL_LLM_KEY`).
 - Any model with tool calling works: Qwen, Llama, Mistral, Gemma, DeepSeek and others.
 - Changing the model is one setting (`LOCAL_LLM_MODEL`). No code change.
 
 ## How do we switch? Steps on the Mac first
 
-1. Install Ollama and get the model: `ollama pull <model>`.
-2. Give it room for our rules plus search results. Edit `deploy/local-llm/Modelfile` (`FROM <model>`), then:
-
-   ```bash
-   ollama create prestige-local -f deploy/local-llm/Modelfile
-   ```
+1. Get the model ready: `MODEL=<model> bash deploy/local-llm/setup.sh`. It downloads the model and makes `prestige-local` with room for our rules plus search results (`deploy/local-llm/Modelfile`).
+2. Check it can do the job: `LOCAL_LLM_MODEL=prestige-local npm run llm-check`. Five checks: the server is up, a short reply, tool calling (the store search), a full-size prompt, and a clean voice reply. A model that fails tool calling can't be used.
 
 3. Start the server in local mode:
 
@@ -92,8 +106,9 @@ The chat server stays as it is: same docker image, same deploy, same site. Only 
    - On this Mac (no GPU) a full answer takes over a minute.
    - The model size decides the GPU memory needed. The exam decides which model is good enough.
 2. **Install the model server on it.**
-   - Ollama is the simplest: install it, then `ollama pull <model>` and `ollama create prestige-local -f deploy/local-llm/Modelfile`.
-   - Use vLLM for many customers at once.
+   - Ollama is the simplest: `sudo MODEL=<model> bash deploy/local-llm/setup.sh` installs it, makes `prestige-local`, serves it on the Docker bridge only (like Whisper), and runs the readiness check.
+   - Use vLLM for many customers at once; then check it with `LOCAL_LLM_URL=<vllm url>/v1 LOCAL_LLM_MODEL=<name> npm run llm-check`.
+   - A hosted model (Azure OpenAI, Groq, Together, OpenRouter) works the same way: its URL, model name, and `LOCAL_LLM_KEY`. Settings a host refuses are dropped by `server/local-llm.js` on its own.
 3. **Point the chat at it.** In the VM's `app.env` (or on `/admin.html` → Mode → Local model), set:
 
    ```
@@ -113,6 +128,16 @@ The chat server stays as it is: same docker image, same deploy, same site. Only 
    ```
 
 6. **Going back is one setting:** `MODE=live` returns to Claude at once. No redeploy.
+
+## What if a check fails?
+
+| Message | Fix |
+|---|---|
+| "no tool call" | This model can't use the store search. Pick another model. |
+| "lost the start of the prompt" / "prompt is longer than the context length" | Raise `num_ctx` in `deploy/local-llm/Modelfile` and run `setup.sh` again. |
+| "Insufficient Memory" / out of memory | One model in memory at a time (`ollama ps`, `ollama stop <name>`), a smaller `num_ctx`, or a bigger GPU. Seen on this Mac when two models were loaded. |
+| "model 400: Unsupported parameter" | Handled on its own: `server/local-llm.js` drops settings a host refuses. If it still fails, the message names the setting. |
+| An answer times out | The machine is too slow (no GPU), or raise `LOCAL_LLM_TIMEOUT_MS` for tests. |
 
 ## What does not move by itself?
 
@@ -135,3 +160,10 @@ The chat server stays as it is: same docker image, same deploy, same site. Only 
   - **Carried over:** every answer kept the GST rule ("GST included, no extra tax") and the Iris discount fix, without retraining.
   - **Failed:** in voice it wrote web links, against the voice rules. A small model doesn't follow every rule, so code now strips links from any voice reply, whatever the model (`linkFixer`, `spoken`). It also picked an out-of-stock mixer once: a model-quality gap that a bigger model or a rule fix must close before going live.
 - **Conclusion:** the move works and carries everything learned. Two things remain: choosing a model strong enough to match Claude's score, and a GPU for speed.
+
+## Setup and readiness check tested on this Mac (27 Dec 2026)
+
+- `MODEL=qwen3.5:9b npm run llm-setup` downloaded the newer `qwen3.5:9b`, made `prestige-local` and ran the check.
+- `npm run llm-check` on `prestige-local`: all 5 checks passed. It called the store search on its own, and it read a 13,771-token prompt in 137 s (no GPU).
+- The first run failed step 4 with "Insufficient Memory" while another model was still loaded. The setup script now unloads other models before its check.
+- A fake strict OpenAI-style server, which refuses `think`, `stream_options` and `max_tokens`, was answered after three automatic retries, and the fix was remembered for the next call. Hosted servers need no code change.

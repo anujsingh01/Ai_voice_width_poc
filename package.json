@@ -13,7 +13,9 @@
     "exam": "node test/exam.mjs",
     "voice": "node test/voice-run.mjs",
     "fastlane": "node test/fastlane.mjs",
-    "model-exam": "node test/model-exam.mjs"
+    "model-exam": "node test/model-exam.mjs",
+    "llm-check": "node deploy/local-llm/check.mjs",
+    "llm-setup": "bash deploy/local-llm/setup.sh"
   },
   "engines": {
     "node": ">=22"
