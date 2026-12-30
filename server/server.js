@@ -320,7 +320,7 @@ async function handleChat(req, res) {
     res.on("finish", () => {
       try {
         review.record({
-          visitor: body.visitor, test: tester || isLocal(req) && /test/i.test(String(body.visitor)), mode: body.mode === "voice" ? "voice" : "text",
+          visitor: body.visitor, test: tester || isLocal(req) && /test/i.test(String(body.visitor)), tester: body.tester, mode: body.mode === "voice" ? "voice" : "text",
           lang, page: page?.url, device: deviceOf(req.headers["user-agent"]), messages, asked, raw: Buffer.concat(sent).toString(),
           firstMs: firstAt ? firstAt - t0 : null, totalMs: Date.now() - t0, info,
         });
@@ -1898,6 +1898,8 @@ async function handleEvent(req, res) {
     if (body?.type === "turn") return res.writeHead(usage.turn(body) ? 204 : 400).end();
     // Something that went wrong in the shopper's browser: kept for the answer review.
     if (body?.type === "problem") return res.writeHead(review.problem(body, deviceOf(req.headers["user-agent"])) ? 204 : 400).end();
+    // A tester's 👍 / 👎 or note (widget.js tester mode).
+    if (body?.type === "feedback") return res.writeHead(review.feedback(body, deviceOf(req.headers["user-agent"])) ? 204 : 400).end();
     res.writeHead(usage.event(body?.type, body?.visitor) ? 204 : 400).end();
   } catch {
     res.writeHead(400).end();

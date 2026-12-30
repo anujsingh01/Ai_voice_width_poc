@@ -32,6 +32,11 @@ Full runbook: **`LOCAL-LLM.md`**. The short version:
 - Any OpenAI-style chat server works with no code change: Ollama, llama.cpp, vLLM, LM Studio, and hosted ones (Azure OpenAI, Groq, Together, OpenRouter). The client is `server/local-llm.js`; it drops settings a host refuses.
 - The three places that call a model are all in `server/server.js`: the answer (`answerWithLocal` / API / demo), `askPlanner`, `gradeAnswer`. A new kind of model API means one new branch in each, nothing else.
 
+## Current work: world-class before real customers
+
+- `WORLD-CLASS-PLAN.md`: the day-by-day plan, the daily routine and the scores. Update its score table after each training round.
+- Testers use tester mode (`?tester=Name`, in `public/widget.js`): 👍/👎 and notes on each answer, typed or said ("feedback, …"). Notes are in `data/answers/feedback-<date>.jsonl` on the server, on `/review.html`, and in the daily report on the Mac. Each note becomes a test question in `test/testers.json` and a fix in rules or code.
+
 ## Training and testing rules (cost and safety)
 
 - **Train and test on this Mac in Demo mode (Claude app, no API key) or local mode.** Never call the live site's chat, voice or listen routes during training; `/api/health` is fine.

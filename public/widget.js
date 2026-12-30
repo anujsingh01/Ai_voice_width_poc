@@ -72,8 +72,34 @@
   document.body.appendChild(host);
   var root = host.attachShadow({ mode: "open" });
 
+  // ---------- tester mode ----------
+  // Open the store (or the demo page) once with ?tester=Name: from then on, in
+  // this browser, every answer is marked with that name in the answer log,
+  // each answer gets 👍 / 👎, and a note can be typed (Add a note) or said in
+  // a voice chat ("feedback, the price was wrong"). Notes never go to the
+  // assistant. ?tester=off ends it. The review page and the daily report on
+  // the Mac show them (AGENTS.md).
+  var tester = (function () {
+    try {
+      var q = new URLSearchParams(location.search).get("tester");
+      if (q !== null) {
+        q = q.trim();
+        if (!q || /^(off|end|stop|0)$/i.test(q)) localStorage.removeItem("prestige-chat-tester");
+        else if (/^[\w .-]{1,30}$/.test(q)) localStorage.setItem("prestige-chat-tester", q);
+      }
+      return localStorage.getItem("prestige-chat-tester") || "";
+    } catch (e) { return ""; }
+  })();
+  var TESTER_NOTE = /^\s*(?:tester\s+)?(?:(?:feedback|feed back|note)\b|फ़ीडबैक|फीडबैक|नोट)[\s,:.।\-–—]*/i;
+  var noteTarget = null; // the answer the next typed or spoken words are a note on
+  function isNote(text) { return !!tester && (!!noteTarget || TESTER_NOTE.test(text)); }
+
   root.innerHTML =
     "<style>" +
+    ".tbar{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:11.5px;background:#fff4d6;color:#5a4500;border-bottom:1px solid #f0e0b0}.tbar b{font-weight:600}" +
+    ".tbar button{margin-left:auto;border:1px solid #d9c27a;background:#fff;border-radius:12px;padding:3px 10px;font:inherit;font-size:11.5px;cursor:pointer;color:#5a4500}" +
+    ".rate{display:flex;gap:6px;margin-top:8px}.rate button{border:1px solid #ddd;background:#fff;border-radius:12px;padding:2px 9px;font-size:13px;cursor:pointer;line-height:1.4}" +
+    ".rate button.on{background:#fff4d6;border-color:#d9c27a}.rate button:disabled{cursor:default}.m.tnoted{opacity:.85;font-style:italic}" +
     ":host{--c:" + cfg.color + ";all:initial}" +
     "*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',sans-serif}" +
     ".launcher{position:fixed;right:20px;bottom:20px;width:60px;height:60px;border-radius:50%;border:0;background:var(--c);color:#fff;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;z-index:2147483646;transition:transform .2s}" +
@@ -221,6 +247,7 @@
     '<button class="icon reset" title="New conversation" aria-label="New conversation">' + icon("reset") + "</button>" +
     '<button class="icon close" title="Close" aria-label="Close chat">' + icon("close") + "</button></div>" +
     '<div class="body"><div class="chat">' +
+    (tester ? '<div class="tbar"><span>Tester: <b>' + esc(tester) + '</b> · this chat is recorded for testing</span><button type="button" class="tnote">Add a note</button></div>' : "") +
     '<div class="msgs" aria-live="polite"></div>' +
     '<div class="chips"></div>' +
     '<div class="stage">' + cooker() + '<div class="ms"></div></div>' +
@@ -239,6 +266,8 @@
   var $ = function (s) { return root.querySelector(s); };
   var launcher = $(".launcher"), cover = $(".cover"), panel = $(".panel"), msgsEl = $(".msgs"), chipsEl = $(".chips");
   var form = $(".bar"), input = $(".bar textarea"), sendBtn = $(".send"), micBtn = $(".mic");
+  var PLACEHOLDER = input.placeholder;
+  if (tester) $(".tnote").onclick = function () { askNote(lastExchange(), voiceMode ? "Say your note…" : "Your note about the last answer…"); };
   // Fit the box to its text (up to 7 lines, then a scrollbar inside), whether
   // the customer typed it or the mic wrote it there.
   function fitInput() {
@@ -381,6 +410,50 @@
   // start of the reply), so failures can be read and fixed; the server keeps
   // those for 30 days, with phone numbers and e-mails taken out.
   var lastWordsAt = 0; // when Scribe last heard the customer's words (Date.now())
+  // Tester feedback (tester mode, above): 👍 / 👎 / a note, with the question and answer it's about.
+  function lastExchange() {
+    for (var i = history.length - 1; i > 0; i--) if (history[i].role === "assistant" && history[i - 1].role === "user") return { q: history[i - 1].content, reply: history[i].content };
+    return { q: "", reply: "" };
+  }
+  function sendFeedback(rating, note, ref) {
+    ref = ref || lastExchange();
+    if (!tester || !visitor) return;
+    try {
+      fetch(cfg.server + "/api/event", {
+        method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ type: "feedback", visitor: visitor, tester: tester, rating: rating, note: note || "", q: String(ref.q || "").slice(0, 600), reply: String(ref.reply || "").slice(0, 1500), mode: voiceMode ? "voice" : "text", page: location.pathname.slice(0, 200) }),
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function askNote(ref, prompt) {
+    noteTarget = ref;
+    input.placeholder = prompt;
+    if (!voiceMode) input.focus();
+  }
+  function rateRow(el, ref) {
+    var row = document.createElement("div");
+    row.className = "rate";
+    row.innerHTML = '<button type="button" title="Good answer" aria-label="Good answer">👍</button><button type="button" title="Something was wrong" aria-label="Something was wrong">👎</button>';
+    var up = row.children[0], down = row.children[1];
+    up.onclick = function () { up.classList.add("on"); up.disabled = down.disabled = true; sendFeedback("up", "", ref); };
+    down.onclick = function () {
+      down.classList.add("on"); up.disabled = down.disabled = true;
+      sendFeedback("down", "", ref);
+      askNote(ref, voiceMode ? "Say what was wrong…" : "What was wrong with this answer?");
+    };
+    el.appendChild(row);
+  }
+  // The tester's words were a note, not a question: kept, never sent to the assistant.
+  function takeNote(text, mode) {
+    var note = text.replace(TESTER_NOTE, "").trim() || text.trim();
+    sendFeedback("note", note, noteTarget);
+    noteTarget = null;
+    input.placeholder = PLACEHOLDER;
+    bubble("user", "📝 " + note).classList.add("tnoted");
+    bubble("assistant", "Noted, thank you.").classList.add("tnoted");
+    if (mode === "voice") speak("Noted, thank you.", function () { if (voiceMode && !busy) listen(); });
+  }
+
   function sttNow() { return useCloud() ? "scribe" : phoneMode() ? "whisper" : "chrome"; }
   // The interrupted answer as the assistant should remember it: only what was heard.
   function heardNote(heard) {
@@ -904,7 +977,8 @@
         line.textContent = "New conversation";
         msgsEl.appendChild(line);
       }
-      bubble(m.role, m.shown || m.content);
+      var b = bubble(m.role, m.shown || m.content);
+      if (tester && m.role === "assistant" && !m.old && i > 0 && history[i - 1].role === "user") rateRow(b, { q: history[i - 1].content, reply: m.content });
       cards(m.cards);
     });
     renderChips();
@@ -2084,11 +2158,13 @@
   // Sends what they've said so far, asking the server whether they're done.
   // ready resolves to "done" (the answer is streaming), "more" or "error".
   function prepareAnswer(text) {
+    // A tester's spoken note isn't a question: nothing goes to the assistant.
+    if (isNote(text)) return { text: text, aborter: null, ready: Promise.resolve("error"), drop: function () {} };
     var p = { text: text, aborter: window.AbortController ? new AbortController() : null, reader: null, dec: null, leftover: "" };
     p.ready = fetch(cfg.server + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, lang: chosenLang.name || undefined, focus: focusUrl(), turnCheck: true }),
+      body: JSON.stringify({ messages: context().concat([{ role: "user", content: text }]), mode: "voice", visitor: visitor, verified: verified, page: pageUrl(), spoken: heardLang || undefined, lang: chosenLang.name || undefined, focus: focusUrl(), turnCheck: true, tester: tester || undefined }),
       signal: p.aborter ? p.aborter.signal : undefined,
     }).then(async function (res) {
       noteLang(res);
@@ -2928,6 +3004,7 @@
     typed = false;
     text = text.trim();
     if (!text || busy) { if (ready) ready.drop(); return; }
+    if (isNote(text)) { if (ready) ready.drop(); return takeNote(text, mode); }
     stopNote = false;
     var forMe = forMeNext;
     forMeNext = false;
@@ -3138,7 +3215,7 @@
         var res = await fetch(cfg.server + "/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined, focus: focusUrl(), shown: shownUrls(), forMe: forMe || undefined }),
+          body: JSON.stringify({ messages: context(), mode: mode, visitor: visitor, verified: verified, page: pageUrl(), spoken: mode === "voice" ? heardLang || undefined : undefined, lang: chosenLang.name || undefined, focus: focusUrl(), shown: shownUrls(), forMe: forMe || undefined, tester: tester || undefined }),
           signal: aborter ? aborter.signal : undefined,
         });
         if (!res.ok || !res.body) { full = (await res.text()) || "Sorry, something went wrong. Please try again."; failed = true; problem("chat_failed", "status " + res.status + ": " + full.slice(0, 120)); }
@@ -3269,7 +3346,10 @@
       shouldSpeak = false;
       history.pop();
       report("error");
-    } else history.push(found ? { role: "assistant", content: full, cards: found } : { role: "assistant", content: full });
+    } else {
+      history.push(found ? { role: "assistant", content: full, cards: found } : { role: "assistant", content: full });
+      if (tester) rateRow(el, { q: text, reply: full });
+    }
     save();
     busy = false;
     sendBtn.disabled = !input.value.trim();

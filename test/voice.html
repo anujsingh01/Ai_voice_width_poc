@@ -31,6 +31,8 @@
   // turn it on, the pause* ones test the store's default (mic paused while it speaks).
   window.prestigeTalkOver = !/^pause/.test(scenario);
   // Settings the widget reads as it loads.
+  // Tester mode (widget.js) only in its own scenario: the name is kept in this browser.
+  try { if (scenario === "testerNote") localStorage.setItem("prestige-chat-tester", "VoiceTester"); else localStorage.removeItem("prestige-chat-tester"); } catch (e) {}
   if (scenario === "serverVoiceHangs") { T.tts = "elevenlabs"; T.ttsHang = true; }
   if (scenario === "serverVoice") T.tts = "elevenlabs";
   if (scenario === "streamFails") { T.tts = "elevenlabs"; T.ttsStream = true; }
@@ -398,6 +400,20 @@
 <script>
 // Each scenario: what it does to the widget, and what must be true afterwards.
 var SCENARIOS = {
+  testerNote: { what: "Tester mode: a spoken \"feedback …\" is kept as a note, never sent to the assistant; \"Noted\" is said and the next question is answered", run: async function () {
+    await T.startVoice();
+    await T.say("I need a cooker for four people");
+    var ok1 = await T.backToListening(1, 25000);
+    await T.say("feedback the answer was too long");
+    var noted = await T.until(function () { return (T.events || []).some(function (e) { return e.type === "feedback" && e.rating === "note"; }); }, 8000);
+    var ok2 = await T.until(function () { return !T.synth.speaking && !T.synth.pending && T.listening(); }, 15000);
+    await T.say("and which one works on induction");
+    var ok3 = await T.backToListening(2, 25000);
+    var asked = T.asked(), ev = (T.events || []).filter(function (e) { return e.type === "feedback"; })[0] || {};
+    var saidNoted = T.synth.spoken.some(function (t) { return /noted/i.test(t); });
+    return [ok1 && noted && ok2 && ok3 && saidNoted && asked.length === 2 && !asked.some(function (q) { return /feedback/i.test(q); }) && ev.note === "the answer was too long" && ev.tester === "VoiceTester",
+      "asked " + JSON.stringify(asked) + ", note " + JSON.stringify(ev.note) + ", said Noted " + saidNoted + ", listening " + T.listening()];
+  } },
   streamFails: { what: "Streamed ElevenLabs voice that fails to play: the browser voice reads the sentence and the mic comes back", run: async function () {
     await T.startVoice();
     await T.say("I need a cooker for four people");

@@ -46,6 +46,18 @@ scrub() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/<email>/g; s/(\+
       for (const p of a.phone || []) { const k = p.what + " | " + p.device + " | " + clean(p.detail, 120); by[k] = (by[k] || 0) + 1; }
       console.log("\nproblems in shoppers\x27 browsers:", (a.phone || []).length);
       Object.entries(by).sort((x, y) => y[1] - x[1]).slice(0, 30).forEach(([k, n]) => console.log("  " + n + "x " + k));
+      const tf = (a.items || []).filter((x) => x.tester), sm = a.summary || {};
+      console.log("\n== Testers: " + ((sm.testers || []).join(", ") || "none") + " | answers " + tf.length + " | thumbs down " + (sm.testerDown || 0) + " | notes " + (sm.testerNotes || 0));
+      for (const n of (a.notes || []).slice(-80)) {
+        console.log("  NOTE " + at(n.t) + " " + n.tester + " " + n.mode + " " + (n.device || "") + ": " + clean(n.note, 400));
+        console.log("    Q: " + clean(n.q, 300));
+        console.log("    A: " + clean(n.reply, 400));
+      }
+      for (const x of tf.filter((x) => (x.issues || []).some((i) => i.kind === "tester_down") && !(x.issues || []).some((i) => i.kind === "tester_note")).slice(-40)) {
+        console.log("  DOWN " + at(x.t) + " " + x.tester + " " + x.mode + " " + (x.lang || "") + " " + x.device + " [" + (x.issues || []).map((i) => i.kind).join(",") + "]");
+        console.log("    Q: " + clean(x.q, 300));
+        console.log("    A: " + clean(x.reply, 400));
+      }
       const cb = await get("/api/callbacks");
       console.log("\ncall-back requests waiting:", cb.pending, "(names and numbers are on /report.html)");
     })().catch((e) => console.log("report not readable: " + e.message));

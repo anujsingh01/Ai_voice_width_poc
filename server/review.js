@@ -32,6 +32,8 @@ const scrub = (t, n) => String(t ?? "").slice(0, n)
   .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, (m) => (/@ttkprestige\.com$/i.test(m) ? m : "[email]"))
   .replace(/(?<![₹\d,])(?:\+?\d[\s-]?){8,}\d/g, (m) => (PHONES.has(m.replace(/\D/g, "")) ? m : "[number]"))
   .replace(/[\u0000-\u0009\u000b-\u001f]/g, "").trim();
+// A tester's name from the widget's ?tester=Name: letters, digits, space, dot, dash.
+const testerName = (t) => (/^[\w .-]{1,30}$/.test(String(t ?? "").trim()) ? String(t).trim() : undefined);
 const ROBOTIC = /great question|certainly!|i'd be happy to help|i would be happy to help|let me know if you have any other questions|as an ai language model|i hope this helps/i;
 const POPULAR = /best[- ]?sell|customer favou?rite|flying off|most popular|top[- ]selling|fast[- ]selling|bestseller|sabse zyada bik/i;
 const ERROR = /having trouble answering|something went wrong|not available right now|all the questions i can answer today/i;
@@ -93,6 +95,8 @@ export const KINDS = {
   asked_again: "Customer had to ask again",
   frustrated: "Customer sounded unhappy",
   wants_person: "Customer asked for a person",
+  tester_down: "Tester said it was wrong (👎)",
+  tester_note: "Tester's note",
   ai: "AI check found a problem",
   slow: "Slow to start",
   long: "Too long",
@@ -132,7 +136,7 @@ export class Review {
   }
 
   // One finished answer. `raw` is everything the chat sent back, control characters included.
-  record({ visitor, test, mode, lang, page, device, messages, asked, raw, firstMs, totalMs, info }) {
+  record({ visitor, test, tester, mode, lang, page, device, messages, asked, raw, firstMs, totalMs, info }) {
     if (!this.on || visitor === "warmupnightly") return;
     // Not an answer: "still talking" (\u0015), not meant for the assistant
     // (\u0018), the WhatsApp check (\u0007).
@@ -144,7 +148,7 @@ export class Review {
     const reply = text.replace(/\u0012[^\u0011]*\u0011/g, "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").trim();
     const prev = messages.slice(0, -1).slice(-4).map((m) => ({ role: m.role, text: scrub(typeof m.content === "string" ? m.content.replace(/^\(The customer has this product page open:[^\n]*\n/, "") : "", 400) }));
     const e = {
-      id: crypto.randomUUID(), t: Date.now(), v: String(visitor ?? "").slice(0, 40), test: !!test || undefined,
+      id: crypto.randomUUID(), t: Date.now(), v: String(visitor ?? "").slice(0, 40), test: !!test || undefined, tester: testerName(tester),
       mode, lang: lang || undefined, page: page || undefined, device: device || undefined, q: scrub(asked, 600), prev, reply: scrub(reply, 2500), cards,
       firstMs, totalMs, source: info.source, stage: info.stage, callback: info.callback || undefined,
     };
@@ -166,6 +170,26 @@ export class Review {
     fs.appendFile(path.join(this.dir, `problems-${day(e.t)}.jsonl`), JSON.stringify(e) + "\n", (err) => err && console.error("Problem log write failed:", err.message));
     this.prune();
     return true;
+  }
+
+  // A tester's 👍 / 👎 or note on an answer (widget.js tester mode). Kept with
+  // the answers: the review page shows 👎 and notes as problems, and the daily
+  // report on the Mac turns them into test questions.
+  feedback(b, device) {
+    const tester = testerName(b?.tester);
+    if (!this.on || !tester || !["up", "down", "note"].includes(b.rating) || !/^[a-z0-9]{8,40}$/.test(String(b.visitor))) return false;
+    const e = { t: Date.now(), v: b.visitor, tester, rating: b.rating, note: scrub(b.note, 1000) || undefined, q: scrub(b.q, 600), reply: scrub(b.reply, 1500), mode: b.mode === "voice" ? "voice" : "text", page: String(b.page ?? "").slice(0, 200), device };
+    if (e.rating === "note" && !e.note) return false;
+    fs.appendFile(path.join(this.dir, `feedback-${day(e.t)}.jsonl`), JSON.stringify(e) + "\n", (err) => err && console.error("Feedback write failed:", err.message));
+    this.prune();
+    return true;
+  }
+
+  // Testers' feedback for the last `days` days, oldest first.
+  feedbackList(days = 7) {
+    const out = [];
+    for (let i = Math.min(days, KEEP_DAYS) - 1; i >= 0; i--) out.push(...this.lines(`feedback-${day(Date.now() - i * 86400e3)}.jsonl`));
+    return out;
   }
 
   // Checks on the answer alone, against the catalogue.
@@ -295,6 +319,8 @@ export class Review {
     let all = this.read(days, phone);
     const testers = new Set(all.filter((e) => e.test).map((e) => e.v));
     if (!tests) { all = all.filter((e) => !e.test); phone = phone.filter((p) => !testers.has(p.v)); }
+    const fb = new Map();
+    for (const f of this.feedbackList(days)) (fb.get(f.v) ?? fb.set(f.v, []).get(f.v)).push(f);
     const byVisitor = new Map();
     for (const e of all) (byVisitor.get(e.v) ?? byVisitor.set(e.v, []).get(e.v)).push(e);
     // An answer prepared at a pause and then replaced by the longer question
@@ -319,12 +345,17 @@ export class Review {
           if (FRUSTRATED.test(after.q)) issues.push({ kind: "frustrated", level: "serious", detail: `next: "${after.q.slice(0, 120)}"` });
           if (WANTS_PERSON.test(after.q)) issues.push({ kind: "wants_person", level: "major", detail: `next: "${after.q.slice(0, 120)}"` });
         }
+        // A tester's verdict on this answer: same browser, same question, after it.
+        const mine = (fb.get(e.v) ?? []).filter((f) => f.t >= e.t && f.q === e.q && (!seen[i + 1] || f.t < seen[i + 1].t || f.q !== seen[i + 1].q));
+        if (mine.some((f) => f.rating === "down")) issues.push({ kind: "tester_down", level: "serious", detail: e.tester ?? "" });
+        for (const f of mine.filter((f) => f.note)) issues.push({ kind: "tester_note", level: "major", detail: `${f.tester}: "${f.note.slice(0, 300)}"` });
+        const liked = mine.some((f) => f.rating === "up") || undefined;
         let score = 100 - issues.reduce((s, x) => s + WEIGHT[x.level], 0);
         if (e.ai?.score && e.ai.score < 5) {
           issues.push({ kind: "ai", level: e.ai.score <= 2 ? "serious" : e.ai.score === 3 ? "major" : "minor", detail: e.ai.problem || "" });
           score -= { 4: 10, 3: 25, 2: 45, 1: 65 }[e.ai.score] ?? 0;
         }
-        items.push({ ...e, issues, score: Math.max(0, score), next: after?.q, mark: this.marks[e.id] });
+        items.push({ ...e, issues, score: Math.max(0, score), next: after?.q, mark: this.marks[e.id], liked });
       });
     }
     items.sort((a, b) => a.score - b.score || b.t - a.t);
@@ -343,11 +374,17 @@ export class Review {
         unanswered: items.filter((e) => e.issues.some((x) => ["unanswered", "dead_end", "error"].includes(x.kind))).length,
         customerUnhappy: items.filter((e) => e.issues.some((x) => ["corrected", "asked_again", "frustrated", "wants_person"].includes(x.kind))).length,
         toFix: items.filter((e) => e.mark?.status === "fix").length,
+        testers: [...new Set(items.map((e) => e.tester).filter(Boolean))],
+        testerAnswers: items.filter((e) => e.tester).length,
+        testerDown: items.filter((e) => e.issues.some((x) => x.kind === "tester_down")).length,
+        testerNotes: items.reduce((s, e) => s + e.issues.filter((x) => x.kind === "tester_note").length, 0),
         phoneProblems: phone.length,
         aiChecked: items.filter((e) => e.ai).length,
         aiCost: Math.round(items.reduce((s, e) => s + (e.ai?.cost ?? 0), 0) * 1e4) / 1e4,
       },
       problems, items,
+      // Every tester note, newest last, with the question and answer it's about.
+      notes: this.feedbackList(days).filter((f) => f.note).slice(-200),
     };
   }
 
