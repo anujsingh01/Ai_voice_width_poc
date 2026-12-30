@@ -90,6 +90,22 @@ const sizes = (d) => {
 // pressure cooker" leaves the model name "deluxe plus".
 const GENERIC = new Set(["prestige", "ttk", "pressure", "cooker", "cookers", "mixer", "grinder", "grinders", "gas", "stove", "stoves", "cooktop", "cooktops", "induction", "kettle", "electric", "tawa", "kadai", "pan", "fry", "litre", "litres", "liter", "l", "ltr", "burner", "burners", "with", "and", "for", "the", "a", "of", "set", "best", "good", "energy", "saving", "cheap", "cheapest", "price"]);
 const buyable = (d) => d.inStock || (d.variants ?? []).some((v) => v.inStock);
+// A sold-out product that matches the customer's words better than anything in
+// stock: all but one of at least 4 words, and more of them than any buyable one.
+const FILLER = new Set(["i", "want", "need", "this", "that", "product", "one", "please", "buy", "show", "me", "the", "a", "chahiye", "mujhe"]);
+function soldOutNamed(index, query) {
+  const q = [...new Set(tokenize(query).filter((t) => !FILLER.has(t)))];
+  if (q.length < 4) return null;
+  let best = null, bestHits = 0, inStockHits = 0;
+  for (const d of index.docs) {
+    if (d.kind !== "product") continue;
+    const t = new Set(tokenize(d.title));
+    const hits = q.filter((x) => t.has(x)).length;
+    if (buyable(d)) inStockHits = Math.max(inStockHits, hits);
+    else if (hits > bestHits) { best = d; bestHits = hits; }
+  }
+  return best && bestHits >= q.length - 1 && bestHits > inStockHits ? best : null;
+}
 
 // Cooker spare parts (gaskets, separators) only show up
 // when the customer asks for a part, so "pressure cooker under 800" doesn't
@@ -150,7 +166,13 @@ function searchWithFallbacks(index, input) {
   // Not for parts: a "gasket 5 litre" fits a 5 L cooker; its page lists the models instead.
   if (said && !input.size_litres && !PART_WORDS.test(query)) input.size_litres = Number(said[1]);
   let out = searchProducts(index, input);
-  if (!out.startsWith(NONE)) return out;
+  if (!out.startsWith(NONE)) {
+    // The exact product they named is sold out, but similar ones are in stock
+    // ("Prestige Non-stick Fry Pan 20cm OSP IB": the store shows Notify Me). The
+    // in-stock pans used to come back alone and were offered as if they were it.
+    const gone = input.in_stock_only !== false && soldOutNamed(index, query);
+    return gone ? `NOTE: The exact product they named, ${gone.title}, is out of stock right now (the store shows "Notify me"). Say that first, plainly, then offer the nearest in-stock option below, or our team's call back when it's back.\n${formatDoc(gone)}\n\n======\n\nNEAREST IN STOCK INSTEAD:\n${out}` : out;
+  }
   // Exactly what they asked for, but sold out (the 5 L separator): that comes
   // first, so the answer doesn't say the store has no such thing.
   let soldOut = "";

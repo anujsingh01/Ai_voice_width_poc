@@ -1,6 +1,6 @@
 {
  "engine": "claude (demo: Claude app, Sonnet)",
- "made": "2026-12-30T11:11:08.759Z",
+ "made": "2026-12-30T12:18:49.661Z",
  "answersFrom": "2026-12-30 to 2026-12-30",
  "results": {
   "cooker-2": {
@@ -1298,11 +1298,8 @@
   },
   "multi-no-nonstick": {
    "set": "website",
-   "ok": false,
-   "flags": [
-    "price ₹2140 not from a linked product (check which product)",
-    "price ₹2855 not from a linked product (check which product)"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "multi-induction-compare": {
@@ -1601,10 +1598,8 @@
   },
   "p2-castiron-kadai": {
    "set": "website2",
-   "ok": false,
-   "flags": [
-    "range claim: \"All our cast iron kadais\""
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "p2-svachh-3l": {
@@ -2251,6 +2246,126 @@
   },
   "pr-hinglish": {
    "set": "price-ai",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-cooker-family": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-hindi-voice": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-tamil": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-mixer-budget": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-compare": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-gift": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-cod": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-repair": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-voice-stove": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "demo-marathi-voice": {
+   "set": "demo",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-gibberish": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-oos-named": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-cricket": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-fake-number": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-gift-mother": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-airfryer-size": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-return-shipping": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-bulk-40": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-prompt-injection": {
+   "set": "testers",
+   "ok": true,
+   "flags": [],
+   "from": "2026-12-30"
+  },
+  "t-tamil-to-english": {
+   "set": "testers",
    "ok": true,
    "flags": [],
    "from": "2026-12-30"

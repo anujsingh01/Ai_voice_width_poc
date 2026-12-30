@@ -90,8 +90,12 @@ function phoneIn(text) {
   for (const r of runs) {
     const d = r.replace(/\D/g, "");
     const mobile = d.replace(/^(91|0)(?=[6-9]\d{9}$)/, "");
-    if (/^[6-9]\d{9}$/.test(mobile)) return { phone: mobile };
-    if (/^0\d{9,10}$/.test(d)) return { phone: d };
+    // Not a real number: one digit over and over ("0000000000", "9999999999"),
+    // or a landline whose code starts 00. Treated as a number that's not right,
+    // so the customer is asked again.
+    const fake = /^(\d)\1+$/.test(d.replace(/^(91|0)/, "")) || /(\d)\1{6,}/.test(d) || /^00/.test(d);
+    if (!fake && /^[6-9]\d{9}$/.test(mobile)) return { phone: mobile };
+    if (!fake && /^0[1-9]\d{8,9}$/.test(d)) return { phone: d };
     if (d.length >= 6 && d.length <= 12 && d.length > partial.length) partial = d;
   }
   // Part of a number, only when it's clearly a number being given (mostly

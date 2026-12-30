@@ -105,7 +105,10 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
     // A total rounded the way people say it ("together that's under ₹4,800" for ₹4,765): within 3%.
     const rounded = /\b(under|about|around|roughly|nearly|almost|just over|just under|close to|lagbhag|qareeb)\s*$/i.test(reply.slice(Math.max(0, m.index - 20), m.index))
       && [...allowed].some((x) => x > 0 && Math.abs(x - n) / x <= 0.03);
-    if (!allowed.has(n) && !rounded) {
+    // A limit, not a product's price: "an add-on under ₹100", "orders above ₹500".
+    const bound = n % 50 === 0 && /\b(under|below|above|over|within|up ?to|less than|more than|cross(ing)?|se kam|tak)\s*$/i.test(reply.slice(Math.max(0, m.index - 20), m.index))
+      && ![...allowed].some((x) => x > 0 && Math.abs(x - n) / x <= 0.03);
+    if (!allowed.has(n) && !rounded && !bound) {
       // Without a link (e.g. a product named in passing), accept a price some catalogue product has.
       const known = catalog.some((d) => prices(d).includes(n));
       flags.push(known ? `price ₹${n} not from a linked product (check which product)` : `price ₹${n} matches no product`);
@@ -117,7 +120,9 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   if (claims(RANGE_CLAIM)) flags.push(`range claim: "${reply.match(RANGE_CLAIM)[0]}"`);
   for (const m of reply.matchAll(/(\+?\d[\d\s-]{8,}\d)/g)) {
     const digits = m[1].replace(/\D/g, "");
-    if (digits.length >= 10 && !PHONES.has(digits)) flags.push(`unknown phone number: ${m[1]}`);
+    // The customer's own number read back to them is fine.
+    const theirs = turns.some((t) => String(t).replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine)\b/gi, (w) => "0123456789"["zero one two three four five six seven eight nine".split(" ").indexOf(w.toLowerCase())]).replace(/\D/g, "").includes(digits.slice(-10)));
+    if (digits.length >= 10 && !PHONES.has(digits) && !theirs) flags.push(`unknown phone number: ${m[1]}`);
   }
   if (claims(BRAND_CLAIM)) flags.push(`range claim: "${reply.match(BRAND_CLAIM)[0]}"`);
   // "Most affordable" is fine when it's true: no cheaper in-stock single product of that type in the catalogue.
@@ -252,6 +257,9 @@ for (const [i, q] of questions.entries()) {
     // English asked for: English back.
     if (want.english && ((said.match(/[\u0900-\u0D7F]+/g) ?? []).length > 3 || speechLang(said) === "hinglish")) r.flags.push("English asked for, not answered in English");
     if (CART_OFFER.test(reply)) r.flags.push("offers to add to cart itself (it can't; the customer taps the card)");
+    // A tester's case: words the reply must or must not have (regex, case ignored).
+    if (want.has && !new RegExp(want.has, "i").test(reply)) r.flags.push(`missing what the tester expected (/${want.has}/)`);
+    if (want.not && new RegExp(want.not, "i").test(reply)) r.flags.push(`says what the tester flagged (/${want.not}/)`);
     replies.push(r);
     if (cards.length) focus = (cards.find((c) => c.best) || cards[0]).url;
   }

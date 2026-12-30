@@ -1,0 +1,12 @@
+[
+  {"id": "demo-cooker-family", "close": true, "noReask": true, "turns": ["I need a pressure cooker for a family of four", "does it work on induction?", "ok, I'll take it"], "expect": [null, {"same": true}, null]},
+  {"id": "demo-hindi-voice", "mode": "voice", "spoken": "hindi", "turns": ["चार लोगों के लिए कुकर चाहिए", "कितने का है?"], "expect": [null, {"same": true}]},
+  {"id": "demo-tamil", "turns": ["எனக்கு தோசை தவா வேணும்"], "expect": [{"script": "Tamil"}]},
+  {"id": "demo-mixer-budget", "turns": ["mixer grinder under 4000 for daily chutney and dosa batter"]},
+  {"id": "demo-compare", "turns": ["what's the difference between the Svachh and Nakshatra Plus 5 litre cookers?"]},
+  {"id": "demo-gift", "turns": ["gift for my mother under 3000"]},
+  {"id": "demo-cod", "sell": false, "turns": ["can I pay cash on delivery?"]},
+  {"id": "demo-repair", "sell": false, "turns": ["my cooker whistle is leaking steam, what should I do?"]},
+  {"id": "demo-voice-stove", "mode": "voice", "turns": ["Which gas stove is good for a small kitchen?", "something cheaper"]},
+  {"id": "demo-marathi-voice", "mode": "voice", "spoken": "marathi", "turns": ["मला मिक्सर हवा आहे"], "expect": [{"marathi": true}]}
+]

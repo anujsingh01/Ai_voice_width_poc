@@ -65,7 +65,7 @@
   {"id": "e2-fridge", "turns": ["do you sell fridges?"]},
   {"id": "e2-gibberish", "turns": ["asdf kjh"], "sell": false},
   {"id": "e2-competitor", "turns": ["Is Hawkins better than Prestige?"]},
-  {"id": "e2-whistle-buy", "turns": ["I need a whistle for my 5 litre Popular cooker"]},
+  {"id": "e2-whistle-buy", "sell": false, "note": "The store sells no whistle spare: a call back (or service centre) is the right answer, not a product", "turns": ["I need a whistle for my 5 litre Popular cooker"]},
   {"id": "e2-gasket-size", "turns": ["gasket for 3 litre Deluxe Alpha cooker"]},
 
   {"id": "m2-mixer", "turns": ["mixer grinder", "750 watt", "under 5000"], "noReask": true},

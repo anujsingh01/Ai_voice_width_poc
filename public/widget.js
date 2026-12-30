@@ -544,7 +544,10 @@
       card.setAttribute("role", "link");
       var sizes = c.v || null;
       var sel = !sizes ? -1 : c.pick >= 0 ? c.pick : Math.max(0, sizes.findIndex(function (v) { return v.s; }));
-      var canAdd = onStore && c.id;
+      // Off the store (the test site) the cart can't be reached from here, but the
+      // replies say "tap Add to cart on the card", so the button is still there and
+      // opens the product on the store, where Add to cart is one tap.
+      var canAdd = onStore ? c.id : c.url;
       if (c.best) card.className += " best";
       card.innerHTML =
         (c.best ? '<span class="pick">My pick</span>' : "") +
@@ -569,6 +572,7 @@
       });
       if (go) go.onclick = function (e) {
         e.stopPropagation();
+        if (!onStore) { window.open(c.url, "_blank", "noopener"); return; }
         if (go.dataset.added) return openCart();
         go.disabled = true;
         go.textContent = "Adding…";
@@ -2294,7 +2298,10 @@
   // chat that started in English stays written down in English ("umm", "a").
   var chatLang = "";
   var SCRIBE_CODE = { english: "en", hinglish: "hi", hindi: "hi", marathi: "mr", bengali: "bn", tamil: "ta", telugu: "te", gujarati: "gu", kannada: "kn", malayalam: "ml" };
-  function scribeLang() { return chosenLang.code !== "auto" ? chosenLang.code : SCRIBE_CODE[chatLang] || ""; }
+  // Only an English chat locks the listener (so "umm" isn't written in another
+  // script). A Tamil or Hindi chat keeps it on auto, or a customer who switches to
+  // English ("I told you to switch to English") is written down in Tamil letters.
+  function scribeLang() { return chosenLang.code !== "auto" ? chosenLang.code : chatLang === "english" ? "en" : ""; }
   function noteLang(res) {
     var l = res && res.headers && res.headers.get("X-Reply-Lang");
     if (l && SCRIBE_CODE[l]) chatLang = l;

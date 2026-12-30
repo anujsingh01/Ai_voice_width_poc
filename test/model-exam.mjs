@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Every set of questions with real answers to check, in the order they were made.
-export const SETS = ["questions", "hundred", "website", "website2", "language-ai", "price-ai"];
+export const SETS = ["questions", "hundred", "website", "website2", "language-ai", "price-ai", "demo", "testers"];
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
