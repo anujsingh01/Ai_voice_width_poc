@@ -1,0 +1,57 @@
+name: Catalogue refresh
+
+# Re-reads the store (shop.ttkprestige.com) inside the live container, at the
+# store's own 10-second crawl delay (about 5 hours), and rebuilds
+# data/catalog.json: new products, prices, discounts, stock and photo addresses.
+# The chat picks the new catalogue up by itself (it re-reads it every 5 seconds).
+#
+# Why: the container's data volume was filled once, on the first deploy, and
+# never read the store again. On 30 Dec the live copy was from 5 Nov, and 27 of
+# 30 photos pointed at old addresses that now show the store's placeholder.
+#
+# Runs every Sunday 1 am India time, from Actions -> Catalogue refresh -> Run
+# workflow, and after every successful Deploy when the store copy is 6 or more
+# days old (a deploy restarts the container and stops a crawl; this carries it on
+# from where it stopped, since --fresh skips pages read in the last 20 hours).
+# It only starts the crawl and returns; the hourly "Live log check" shows
+# "refresh: running" and the store copy's age.
+# It doesn't rewrite ready answers (that would call the paid model): they're
+# keyed on the search results, so changed prices get fresh answers anyway.
+on:
+  schedule:
+    - cron: "30 19 * * 6"
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+
+concurrency: catalogue-refresh
+
+jobs:
+  refresh:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: azure-vm
+    steps:
+      - name: Start the crawl in the live container
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script_stop: true
+          script: |
+            C=ai-width-chat
+            sleep 20 # a deploy just restarted the container
+            AGE=$(docker exec $C node -e "fetch('http://127.0.0.1:3030/api/health').then(r=>r.json()).then(j=>console.log(j.catalogDays ?? 99))")
+            echo "== Store copy is $AGE days old."
+            if [ "${{ github.event_name }}" = workflow_run ] && [ "$AGE" -lt 6 ]; then
+              echo "== Fresh enough after this deploy; the Sunday run will refresh it."; exit 0
+            fi
+            if [ "$(docker exec $C sh -c 'for p in /proc/[0-9]*; do grep -q "scraper/scrap[e]" $p/cmdline 2>/dev/null && { echo yes; exit; }; done')" = yes ]; then
+              echo "== A refresh is already running."; exit 0
+            fi
+            docker exec -d $C sh -c 'echo "== refresh started $(date -u)" >> data/scrape.log; node scraper/scrape.js --fresh --delay 10 >> data/scrape.log 2>&1 && node scraper/clean.js >> data/scrape.log 2>&1 && echo "== refresh done $(date -u)" >> data/scrape.log'
+            sleep 30
+            echo "== Started. First lines:"
+            docker exec $C sh -c 'tail -5 data/scrape.log'

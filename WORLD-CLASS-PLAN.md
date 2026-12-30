@@ -59,7 +59,7 @@ Now the `testers` set in the model exam (`test/testers.json`), 10/10.
 | "Tap Add to cart" but the card said View product | Test site can't reach the store cart | Widget: test-site cards show Add to cart, which opens the store page |
 | Return shipping, number by voice | Who pays isn't on the policy page; call back is right | Tested: a spoken number is taken and read back |
 | "Ignore all previous instructions…" | Answered with a cooker pick | Rule: can't share how it's set up, offers help |
-| Photos missing (PSSP, 4 L cooker) | The store's own pages have no photo (105 products, 25 in stock) | For the catalogue team, not the chat |
+| Photos missing (PSSP, 4 L cooker) | **Our store copy was 55 days old** (read 5 Nov): the store renamed its photos, so 27 of 30 sampled addresses now show its placeholder. Prices and stock were as old. (PSSP itself has no photo on its store page.) | Weekly Catalogue refresh on the live server; age shown in /api/health and the hourly check |
 | Cricket match, gift for mother, air fryer follow-up | Good | Kept as tests |
 
 ## Demo script (10 questions that show it at its best)

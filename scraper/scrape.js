@@ -7,7 +7,7 @@
 //   node scraper/scrape.js                 # full crawl, honours robots.txt crawl-delay (10s)
 //   node scraper/scrape.js --limit 20      # only the first 20 new pages (quick test)
 //   node scraper/scrape.js --delay 10      # seconds between requests
-//   node scraper/scrape.js --fresh         # re-fetch pages already saved (to pick up price changes)
+//   node scraper/scrape.js --fresh         # re-fetch saved pages older than 20 h (prices, stock, photos); resumable
 //
 // The crawl is resumable: pages already saved are skipped. Every 25 pages, and
 // at the end, it runs the cleaner so the chat server can pick up new products.
@@ -112,7 +112,10 @@ async function main() {
   const index = fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, "utf8")) : {};
 
   const urls = await sitemapUrls();
-  const todo = urls.filter((u) => FRESH || !index[u.url]).slice(0, LIMIT);
+  // --fresh re-reads pages older than 20 hours, so a crawl stopped halfway (a
+  // deploy restarts the container) carries on where it was instead of starting over.
+  const stale = Date.now() - 20 * 3600e3;
+  const todo = urls.filter((u) => !index[u.url] || (FRESH && !(Date.parse(index[u.url].fetchedAt) > stale))).slice(0, LIMIT);
   const etaMin = Math.round((todo.length * DELAY_S) / 60);
   console.log(`${urls.length} URLs in sitemaps, ${Object.keys(index).length} already saved, ${todo.length} to fetch (~${etaMin} min at ${DELAY_S}s delay)`);
 

@@ -46,6 +46,10 @@ Check that `https://chat.ttkprestige.com/api/health` shows `"ok":true` and about
 
 ## 4. Weekly refresh
 
+**Docker on the Azure VM (the live site):** GitHub Actions → **Catalogue refresh** does it: every Sunday 1 am India time, after a Deploy when the store copy is 6+ days old, or by hand (Run workflow). It starts `scraper/scrape.js --fresh --delay 10` and `scraper/clean.js` inside the `ai-width-chat` container (about 5 hours; a deploy that stops it is followed by a run that carries on from where it stopped). `/api/health` shows `catalogDays` (how old the store copy is), and the hourly Live log check says "TOO OLD" past 8 days. Until 30 Dec the container never re-read the store: its copy was from 5 Nov, and the store had renamed most photos, so cards showed the store's grey placeholder.
+
+**Old systemd setup only:**
+
 Once a week the whole website is read again at the store's 10-second crawl delay: new products, prices, discounts and stock. That takes about 5 hours, so it runs from 1 am to 6 am India time on Sunday. New products are listed in `data/new-products.json` and in `data/scrape.log`, and the assistant calls them new for 45 days. Server time is UTC, so add this line with `sudo -u prestige crontab -e`:
 
 ```

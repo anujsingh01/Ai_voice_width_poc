@@ -1419,6 +1419,18 @@ function warmCli() {
     spares.set(`${model}:${voice}`, c);
   }
 }
+// How old the store copy is, in days: the median time its pages were read
+// (data/pages.json). Prices, stock and photo addresses go stale with it: on 30 Dec
+// the live copy was from 5 Nov and 27 of 30 photos showed the store's placeholder.
+let ageCache = { at: 0, days: null };
+function catalogDays() {
+  if (Date.now() - ageCache.at < 600e3) return ageCache.days;
+  try {
+    const t = Object.values(JSON.parse(fs.readFileSync(path.join(here, "..", "data", "pages.json"), "utf8"))).map((p) => Date.parse(p.fetchedAt)).filter(Boolean).sort((a, b) => a - b);
+    ageCache = { at: Date.now(), days: t.length ? Math.floor((Date.now() - t[Math.floor(t.length / 2)]) / 864e5) : null };
+  } catch { ageCache = { at: Date.now(), days: null }; }
+  return ageCache.days;
+}
 // The answer review's AI check (review.js): the cheap model reads the
 // question, the answer and the product pages, and scores it. Live mode pays
 // for it (counted in the monthly budget, skipped once that's reached); Demo
@@ -2132,7 +2144,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/api/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: true, pages: index.size, model: mode() === "local" ? localModel() : MODEL, fastModel: mode() === "local" ? localFastModel() : ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, ttsStream: !!tts(), listen: listenProvider() || false, stt: stt?.ready ? "whisper" : false }));
+    return res.end(JSON.stringify({ ok: true, pages: index.size, catalogDays: catalogDays(), model: mode() === "local" ? localModel() : MODEL, fastModel: mode() === "local" ? localFastModel() : ROUTING ? FAST_MODEL : null, mode: mode(), tts: tts() ?? false, ttsStream: !!tts(), listen: listenProvider() || false, stt: stt?.ready ? "whisper" : false }));
   }
   // The voice regression test (test/voice.html), only for this computer.
   if (req.method === "GET" && url.pathname === "/test/voice.html" && isLocal(req)) {

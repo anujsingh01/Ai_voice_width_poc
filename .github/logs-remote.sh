@@ -13,6 +13,11 @@ scrub() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/<email>/g; s/(\+
   docker ps -a --filter name=$C --format '{{.Status}} (started {{.RunningFor}})'
   echo "restarts after a crash: $(docker inspect -f '{{.RestartCount}}' $C)"
   echo "health: $(docker exec $C node -e "fetch('http://127.0.0.1:3030/api/health').then(r=>r.text()).then(console.log)")"
+  # The store copy: weekly refresh (.github/workflows/refresh.yml). Old prices,
+  # stock and photos if it's over 8 days.
+  AGE=$(docker exec $C node -e "fetch('http://127.0.0.1:3030/api/health').then(r=>r.json()).then(j=>console.log(j.catalogDays ?? '?'))")
+  echo "store copy: $AGE days old$( [ "${AGE:-0}" != "?" ] && [ "${AGE:-0}" -gt 8 ] 2>/dev/null && echo ' - TOO OLD: prices, stock and photos may be wrong; run Actions > Catalogue refresh')"
+  echo "refresh: $(docker exec $C sh -c 'for p in /proc/[0-9]*; do grep -q "scraper/scrap[e]" $p/cmdline 2>/dev/null && { echo running; exit; }; done; echo idle') | last lines: $(docker exec $C sh -c 'tail -2 data/scrape.log 2>/dev/null' | tr '\n' ' ' | cut -c1-200)"
   docker logs $C > "$W/log" 2>&1
   echo
   echo "== Container log since the last deploy: $(wc -l < "$W/log") lines, answers planned: $(grep -c '^plan (' "$W/log")"
