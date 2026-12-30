@@ -44,6 +44,9 @@ const MATERIALS = [
 
 const WORDS_FOR_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, saat: 7 };
 const PEOPLE = /\b(?:for|family of|we are|hum|ham)?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|ek|do|teen|chaar|char|paanch|panch|chhe|chhah|saat)\s*(?:people|persons?|members?|log|logon|logo)\b/;
+// "a family of four", "we are 4", "4 of us": the household with no "people" after it
+// (a cooker for "a family of four" was answered "How many people do you cook for?").
+const HOUSEHOLD = /\b(?:family of|we are|we're|there are)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight)\b(?!\s*(?:l|ltr|ltrs|litres?|liters?|cm|w|watts?|burners?|k|rs|rupees)\b)|\b(\d{1,2}|two|three|four|five|six|seven|eight) of us\b/;
 const SIZE = /\b(\d{1,2}(?:\.\d)?)\s*-?\s*(?:l|ltr|ltrs|litre|litres|liter|liters)\b/;
 // "teen litre", "five litre": the size in words, as a number.
 const SIZE_WORDS = new RegExp(`\\b(${Object.keys(WORDS_FOR_NUMBERS).join("|")})\\s*-?\\s*(ltrs?|litres?|liters?)\\b`, "g");
@@ -76,7 +79,9 @@ export function needsIn(text) {
   const t = ` ${sizeInDigits(text.toLowerCase())} `;
   const n = {};
   const p = t.match(PEOPLE);
+  const h = p ? null : t.match(HOUSEHOLD);
   if (p) n.people = WORDS_FOR_NUMBERS[p[1]] ?? Number(p[1]);
+  else if (h) n.people = WORDS_FOR_NUMBERS[h[1] ?? h[2]] ?? Number(h[1] ?? h[2]);
   const s = t.match(SIZE);
   if (s) n.size = Number(s[1]);
   for (const re of BUDGET) {
@@ -192,7 +197,7 @@ function planFor(text, userTurns) {
   if (kindIn(found.rest)) return null;
   // Every other word must be known; numbers only as sizes, people, watts or budgets.
   const leftover = found.rest
-    .replace(new RegExp(PEOPLE.source, "g"), " ").replace(new RegExp(SIZE.source, "g"), " ").replace(new RegExp(CM.source, "g"), " ")
+    .replace(new RegExp(PEOPLE.source, "g"), " ").replace(new RegExp(HOUSEHOLD.source, "g"), " ").replace(new RegExp(SIZE.source, "g"), " ").replace(new RegExp(CM.source, "g"), " ")
     .replace(new RegExp(WATTS.source, "g"), " ").replace(new RegExp(BURNERS.source, "g"), " ")
     .replace(new RegExp(BUDGET[0].source, "g"), " ").replace(new RegExp(BUDGET[1].source, "g"), " ")
     .replace(/\bglass top\b/g, " ")

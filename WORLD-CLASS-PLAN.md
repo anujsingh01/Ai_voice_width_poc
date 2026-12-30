@@ -51,3 +51,24 @@
 | Day | questions | hundred | website | website2 | languages | prices | Tester notes open |
 |---|---|---|---|---|---|---|---|
 | 29 Dec (start) | 60/61 | 73/78 | 95/100 | 98/100 | 7/10 | 4/5 | 0 |
+| 30 Dec | 60/61 | 73/78 | 98/100 | 99/100 | 30/30 | 5/5 | 0 |
+
+### 30 Dec: what changed
+
+- **Scoring false alarms fixed** (`test/quality.mjs`): other sizes of a linked product, several of one ("2 packs = ₹1,380"), next steps in Kannada, Bengali and other languages, rupees said in Marathi or Tamil, an honest "out of stock / not sold" with a call back, and a follow-up about the product already shown. `node test/quality.mjs --rescore` re-checks saved answers with no AI.
+- **New checks:** "gas or induction?" after a product that works on both; "5 litre" read as "5 people"; Marathi (not Hindi); Hinglish kept in English letters; English when asked.
+- **Languages: 10 → 30 questions** (Tamil, Telugu, Bengali, Kannada, Gujarati, Marathi, Hindi, Hinglish; text and voice): 30 / 30.
+- **Fixes:** the fast lane reads "a family of four", "we are 3", "4 of us"; a cooker with no size starts at 5 L (Gujarati got 7.5 L); a size is never turned into people; no "gas or induction?" when the pick works on both (rules in `server/server.js`, `server/sales.js`, `server/planner.js`).
+
+### Left for 31 Dec (9)
+
+| Question | Fault |
+|---|---|
+| cooker-6 | Still asks "gas or induction?" after a 7.5 L that works on both |
+| x-kadai-followups | "iska price kya hai" answered in English |
+| x-tawa-cheaper | Invented "₹999" |
+| f-gas-only-kadai | "All three Omega Select Plus kadais" (talks about its results) |
+| l-kannada | Question first, not at the end |
+| v-mixer, voice-compare | Voice reply over 60 words |
+| edge-oos-named | Product name said twice |
+| m2-cookware-set | "the search results I have" leaked on "induction friendly" |

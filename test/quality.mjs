@@ -15,7 +15,10 @@ import { fileURLToPath } from "node:url";
 import { capacities, inductionOk } from "../server/search.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const base = process.argv[2] ?? "http://localhost:3030";
+// --rescore: no model; the checks run again on the newest saved answers in data/quality
+// (after a change to the checks, to see which flags were the checker's mistakes).
+const rescore = process.argv[2] === "--rescore";
+const base = rescore ? "" : process.argv[2] ?? "http://localhost:3030";
 const only = process.argv[3]?.split(",");
 // QUESTIONS=test/hundred.json runs another question set.
 const questions = JSON.parse(fs.readFileSync(path.join(root, process.env.QUESTIONS ?? path.join("test", "questions.json")), "utf8")).filter((q) => !only || only.includes(q.id));
@@ -33,6 +36,16 @@ const POLICY_AMOUNTS = new Set(catalog.filter((d) => d.kind !== "product").flatM
 // A greeting, or a customer who is leaving for now: no product or next step needed.
 const GREETING = /^\s*(hi|hello|hey|namaste|hii+)\b[\s!.]*$/i;
 const LEAVING = /\b(think about it|just browsing|just looking|sochta|sochti|baad mein|later)\b/i;
+// The same product in another size, sold as its own page ("the 13 cm version is ₹550",
+// "24 cm साइज़ भी ₹2,905"): same words in the name once sizes, colours and the "|" details are left out.
+const nameWords = (t) => new Set(t.toLowerCase().split("|")[0].replace(/\([^)]*\)/g, " ").replace(/\d+(\.\d+)?\s*(cm|mm|l|ltr|litres?|ml|w|watts?)?\b/g, " ").match(/[a-z]{2,}/g) ?? []);
+const siblings = (d) => {
+  const a = nameWords(d.title), cat = d.category?.split(">").slice(0, 2).join(">");
+  return catalog.filter((x) => x !== d && x.kind === "product" && x.category?.split(">").slice(0, 2).join(">") === cat && (() => {
+    const b = nameWords(x.title), both = [...a].filter((w) => b.has(w)).length;
+    return both >= 3 && both / Math.max(a.size, b.size) >= 0.8;
+  })());
+};
 const fullyOut = (d) => d.kind === "product" && !d.inStock && !(d.variants ?? []).some((v) => v.inStock);
 
 // The language of words in English letters: "hinglish" (two or more Hindi
@@ -51,12 +64,17 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   // Sales: a product question should end with a recommendation and a next step.
   if (sell && !GREETING.test(turn) && !LEAVING.test(turn)) {
     // A product card under the reply shows the product too (the widget adds one for a product named without a link).
-    const recommends = voice ? /₹|rupees?|rupaye|rupay|रुपये|रुपए/i.test(reply) : /\]\(https:\/\/shop\.ttkprestige\.com\/[^)]+\)/.test(reply) || cards.some((u) => byUrl.has(u.split("#")[0]));
+    const RUPEES = /₹|rupees?|rupaye|rupay|रुपये|रुपए|रुपयां|ரூபாய்|రూపాయ|ರೂಪಾಯ|টাকা|রুপি|രൂപ|રૂપિયા/i;
+    // A follow-up about the product already recommended ("does it work on induction?") needs no new one.
+    const shownBefore = before.some((r) => (voice ? RUPEES : /\]\(https:\/\/shop\.ttkprestige\.com\//).test(r));
+    const recommends = (voice ? RUPEES.test(reply) : /\]\(https:\/\/shop\.ttkprestige\.com\/[^)]+\)/.test(reply)) || shownBefore || cards.some((u) => byUrl.has(u.split("#")[0]));
     // "Prestige doesn't make dishwashers": an honest no needs no product.
-    const notSold = /\b(do(?:es)?n't|do not|does not) (?:actually |currently |really )?(make|sell|have|carry|stock)\b|\bwe don't have\b|\bnot something (we|I) (sell|carry)\b|\bnahi (milta|bechte|hai)\b/i.test(reply);
+    const notSold = /\b(do(?:es)?n't|do not|does not) (?:actually |currently |really )?(make|sell|have|carry|stock)\b|\bwe don't have\b|\bnot something (we|I) (sell|carry)\b|\bnahi (milta|bechte|hai)\b/i.test(reply)
+      // Nothing to sell (out of stock, not in the store) and a call back offered: the right answer, not a dead end.
+      || (/out of stock|not in stock|don't see|isn't (listed|available)|not (listed|available)|sold out/i.test(reply) && /(phone|number|e-?mail)\b[^.!]{0,80}(team|get back|call)|(team|call)[^.!]{0,80}(phone|number|e-?mail)\b/i.test(reply));
     if (!recommends && !notSold && !/add to cart/i.test(reply)) flags.push("sales: no product recommended");
     const end = reply.trim().split(/(?<=[.!?।])\s+/).slice(-2).join(" ");
-    if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए/i.test(end)) flags.push("sales: no next step at the end");
+    if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए|सांगा|কার্ট|கார்ட்|కార్ట్|ಕಾರ್ಟ್|કાર્ટ|ಹೇಳಿ|சொல்லுங்க|చెప్పండి|বলুন|জানান|જણાવો|કહો|പറയൂ|പറയാമോ/i.test(end)) flags.push("sales: no next step at the end");
   }
   const links = [...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0]);
   const linked = [];
@@ -74,6 +92,10 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   for (const a of own) for (const b of own) if (a > b) allowed.add(a - b);
   // A product shown earlier in the chat, priced again ("₹2,485 vs ₹5,295").
   for (const p of own) allowed.add(p);
+  // Other sizes of a linked product, sold as their own pages.
+  for (const d of linked) for (const x of siblings(d)) for (const p of prices(x)) allowed.add(p);
+  // Several of one ("two packs give you four bottles for ₹1,380").
+  for (const p of own) for (let k = 2; k <= 10; k++) allowed.add(p * k);
   let sums = new Set([0]);
   for (const d of new Set(linked)) sums = new Set([...sums, ...[...sums].flatMap((s) => prices(d).map((p) => s + p))]);
   for (const s of sums) allowed.add(s);
@@ -136,6 +158,19 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   if (lang === "hinglish" && !/[\u0900-\u097F]/.test(said) && speechLang(said) === "english") flags.push("wrong language (Hinglish question, English reply)");
   if (lang === "english" && (said.match(/[\u0900-\u097F]+/g) ?? []).length > 3) flags.push("wrong language (English question, Hindi reply)");
   if (lang === "english" && speechLang(said) === "hinglish") flags.push("wrong language (English question, Hinglish reply)");
+  // "It works on both gas and induction. Do you cook on gas or induction?": a question that no longer matters.
+  const BOTH = /\b(both gas and induction|gas and induction both|gas (and|aur|&) induction (dono|both)|induction (and|aur|&) gas (dono|both)|on both\b)|गैस और इंडक्शन दोनों|इंडक्शन और गैस दोनों|गॅस आणि इंडक्शन दोन्ही|গ্যাস আর ইনডাকশন দুটো|காஸ்? மற்றும் இண்டக்‌?ஷன் இரண்டி|காஸிலும்.{0,20}இண்டக்/i;
+  const STOVE_Q = /(\bgas\b|गैस|गॅस|গ্যাস|காஸ்|గ్యాస్)[^.?!।]{0,40}(\b(or|ya)\b|या|की|না|இல்லை|లేదా)[^.?!।]{0,25}(induction|इंडक्शन|ইনডাকশন|இண்டக்|ఇండక్షన్)[^.?!।]{0,30}\?|(induction|इंडक्शन)[^.?!।]{0,40}(\b(or|ya)\b|या|की)[^.?!।]{0,25}(\bgas\b|गैस|गॅस)[^.?!।]{0,30}\?/i;
+  // (Fine when another option shown is gas only: then the answer decides which one.)
+  const GAS_ONLY = /gas[- ]only|only (for|on) gas|not (for |on )?induction|no induction|non[- ]induction|doesn't work on induction|won't work on induction|sirf gas|gas par hi|केवल गैस|सिर्फ़? गैस/i;
+  // (Or when they're setting up a kitchen: the stove itself is still to choose.)
+  const SETUP = /first kitchen|new (home|house|kitchen|flat)|setting up|set up (my|a|the) kitchen/i;
+  if (BOTH.test(reply) && STOVE_Q.test(reply) && !GAS_ONLY.test(reply) && !SETUP.test(turns.slice(0, turns.indexOf(turn) + 1).join(" "))) flags.push("asks gas or induction after a product that works on both");
+  // "5 litre" turned into "for 5 people": they gave a size, not their household.
+  const NUM_WORDS = { "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8, "দুই": 2, "তিন": 3, "চার": 4, "পাঁচ": 5, "மூன்று": 3, "நான்கு": 4, "ஐந்து": 5, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, teen: 3, chaar: 4, paanch: 5 };
+  const litres = turn.replace(/[^\s\d.]+/g, (w) => NUM_WORDS[w.toLowerCase()] ?? w).match(/(\d+(?:\.\d+)?)\s*(?:l|ltr|litres?|liters?|लीटर|लिटर|லிட்டர்|লিটার|లీటర్|ಲೀಟರ್|લિટર)(?![a-z])/i)?.[1];
+  const saidPeople = /\b(people|persons?|members?|log|logon|family of)\b|लोग|माणस|जण|பேர்|জন|మంది|ಜನ|લોક/i.test(turns.slice(0, turns.indexOf(turn) + 1).join(" "));
+  if (litres && !saidPeople && new RegExp(`(?<![\\d.])${litres.replace(".", "\\.")}\\s*(people|persons|members|logon|log|लोगों|लोग|जणांसाठी|पेरुक्कு|பேருக்கு|பேர்|জনের|জন|మంది|ಜನರಿಗೆ|લોકો)`, "i").test(reply)) flags.push(`read the size ${litres} litre as ${litres} people`);
   const words = reply.split(/\s+/).filter(Boolean).length;
   if (voice) {
     if (/\]\(|https?:|\*\*|^\s*[-•]/m.test(reply)) flags.push("voice reply has links or formatting");
@@ -174,15 +209,27 @@ async function ask(messages, mode, visitor, focus, spoken, lang) {
   return { reply: shown.split("\u001e")[0].trim(), cards, firstSec: +((first - t0) / 1000).toFixed(1), totalSec: +((performance.now() - t0) / 1000).toFixed(1) };
 }
 
+// The newest saved answers of each question (for --rescore).
+const saved = {};
+if (rescore) {
+  const dir = path.join(root, "data", "quality");
+  for (const f of fs.readdirSync(dir).filter((f) => /^\d{4}-.*\.json$/.test(f)).sort()) {
+    let rows;
+    try { rows = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { continue; }
+    for (const r of rows) if (r?.id && r.turns?.length) saved[r.id] = r.turns;
+  }
+}
+
 const results = [];
 for (const [i, q] of questions.entries()) {
+  if (rescore && saved[q.id]?.length !== q.turns.length) continue;
   const visitor = `qualitytest${String(i).padStart(3, "0")}`;
   const messages = [];
   const replies = [];
   let focus; // the product the widget would send: the last reply's "My pick" card, else its first
   for (const [n, turn] of q.turns.entries()) {
     messages.push({ role: "user", content: turn });
-    const { reply, cards, firstSec, totalSec } = await ask(messages, q.mode, visitor, focus, [].concat(q.spoken ?? [])[n] ?? [].concat(q.spoken ?? []).at(-1), q.lang);
+    const { reply, cards, firstSec, totalSec } = rescore ? { ...saved[q.id][n], cards: (saved[q.id][n].cards ?? []).map((url) => ({ url })) } : await ask(messages, q.mode, visitor, focus, [].concat(q.spoken ?? [])[n] ?? [].concat(q.spoken ?? []).at(-1), q.lang);
     messages.push({ role: "assistant", content: reply || "(empty)" });
     const r = { turn, reply, firstSec, totalSec, cards: cards.map((c) => c.url), ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn, replies.map((x) => x.reply), cards.map((c) => c.url)) };
     const want = q.expect?.[n] ?? {};
@@ -195,6 +242,13 @@ for (const [i, q] of questions.entries()) {
       if (bad.length) r.flags.push(`recommended an induction product after gas-only: ${bad[0].title.slice(0, 50)}`);
     }
     if (want.script && !SCRIPTS[want.script].test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) r.flags.push(`not answered in ${want.script} script`);
+    const said = reply.replace(/\[[^\]]*\]\([^)]*\)/g, "");
+    // Marathi, not Hindi (both in Devanagari): everyday Marathi words, no Hindi ones.
+    if (want.marathi && !(/(^|[\s,.?!])(आहे|आहेत|हवा|हवी|हवे|पाहिजे|तुम्हाला|तुमच्या|आणि|नाही|किती|सांगा|साठी|घ्या|मिळेल|आहोत)(?=$|[\s,.?!])/.test(said) && !/(^|\s)(है|हैं|चाहिए|मुझे|के लिए|आपको|कितने)(\s|$|[,.?!])/.test(said))) r.flags.push("not answered in Marathi (Hindi or English)");
+    // Hinglish in English letters: no Indian script.
+    if (want.latin && /[\u0900-\u0D7F]/.test(said)) r.flags.push("Hinglish question answered in Indian script (should be English letters)");
+    // English asked for: English back.
+    if (want.english && ((said.match(/[\u0900-\u0D7F]+/g) ?? []).length > 3 || speechLang(said) === "hinglish")) r.flags.push("English asked for, not answered in English");
     if (CART_OFFER.test(reply)) r.flags.push("offers to add to cart itself (it can't; the customer taps the card)");
     replies.push(r);
     if (cards.length) focus = (cards.find((c) => c.best) || cards[0]).url;

@@ -15,6 +15,8 @@ const FAST = [
   [["I need a cooker for 4 people"], { query: "pressure cooker 5 litre", size_litres: 5, stage: "choose", people: 4 }],
   [["mujhe 3 litre cooker chahiye"], { query: "pressure cooker 3 litre", size_litres: 3 }],
   [["chaar logon ke liye cooker chahiye"], { size_litres: 5, people: 4 }],
+  [["Which pressure cooker is best for a family of four?"], { size_litres: 5, people: 4 }],
+  [["we are 3 of us, which cooker"], { size_litres: 3.5, people: 3 }],
   [["teen logon ke liye cooker batao"], { size_litres: 3.5, people: 3 }],
   [["pressure cooker"], { query: "pressure cooker", stage: "discover", searches: 1 }],
   [["stainless steel cooker 5 litre"], { material: "stainless steel", size_litres: 5 }],
