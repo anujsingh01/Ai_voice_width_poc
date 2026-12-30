@@ -79,9 +79,11 @@ Decided in one place, `replyLanguage` in server/server.js, from the customer's o
 | 3.7 | Something the store doesn't sell (fridge, microwave, lunch box) | Say plainly it isn't sold, then the nearest useful item or a call back | OK |
 | 3.8 | Shop questions (EMI, cash on delivery, returns, cancelling, tracking, warranty) | Answer from the store's own pages, with the real numbers | OK (fixed today) |
 | 3.9 | "A family of four", "we are 3", "4 of us" | Read as the household size: never ask "how many people?" after it | OK (fixed 30 Dec, fast lane) |
-| 3.10 | A recommended product that works on both gas and induction | Don't ask "gas or induction?" after it: it fits either; ask something that helps choose | CHECK (rules added 30 Dec: 23 of 24 fixed; cooker-6 still asks) |
+| 3.10 | A recommended product that works on both gas and induction | Don't ask "gas or induction?" after it: it fits either; ask something that helps choose | OK (30 Dec rules; 31 Dec: a cooker for a household they gave goes straight to choosing, sales.js) |
 | 3.11 | A size given as the answer to "how many people?" ("पांच लीटर") | It's the cooker size, never "for 5 people" | OK (fixed 30 Dec) |
 | 3.12 | A cooker with no size or household given | Start with a 5 L (most families) and ask; never lead with 7.5 L+ | OK (fixed 30 Dec) |
+| 3.13 | "A cheaper dosa tawa" | Search the flat Omni Tawas too; call one the cheapest only if it is | OK (fixed 30 Dec, tools.js) |
+| 3.14 | A sales reply that just stops, no question or card | Code adds one short question in their language (closingLine) | OK (added 30 Dec) |
 
 ## 4. The answer itself
 

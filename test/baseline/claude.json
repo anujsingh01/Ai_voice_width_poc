@@ -1,6 +1,6 @@
 {
  "engine": "claude (demo: Claude app, Sonnet)",
- "made": "2026-12-30T10:14:48.192Z",
+ "made": "2026-12-30T11:02:43.389Z",
  "answersFrom": "2026-12-30 to 2026-12-30",
  "results": {
   "cooker-2": {
@@ -17,10 +17,8 @@
   },
   "cooker-6": {
    "set": "questions",
-   "ok": false,
-   "flags": [
-    "asks gas or induction after a product that works on both"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "cooker-induction": {
@@ -583,18 +581,14 @@
   },
   "x-kadai-followups": {
    "set": "hundred",
-   "ok": false,
-   "flags": [
-    "wrong language (Hinglish question, English reply)"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "x-tawa-cheaper": {
    "set": "hundred",
-   "ok": false,
-   "flags": [
-    "price ₹999 matches no product"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "f-gas-only-tawa": {
@@ -605,10 +599,8 @@
   },
   "f-gas-only-kadai": {
    "set": "hundred",
-   "ok": false,
-   "flags": [
-    "range claim: \"All three Omega Select Plus kadais\""
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "f-iron-gas": {
@@ -751,10 +743,8 @@
   },
   "l-kannada": {
    "set": "hundred",
-   "ok": false,
-   "flags": [
-    "sales: no next step at the end"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "l-gujarati": {
@@ -777,10 +767,8 @@
   },
   "v-mixer": {
    "set": "hundred",
-   "ok": false,
-   "flags": [
-    "voice reply long (63 words)"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "v-followup": {
@@ -1235,8 +1223,11 @@
   },
   "edge-ozonizer": {
    "set": "website",
-   "ok": true,
-   "flags": [],
+   "ok": false,
+   "flags": [
+    "price ₹3285 not from a linked product (check which product)",
+    "price ₹4695 not from a linked product (check which product)"
+   ],
    "from": "2026-12-30"
   },
   "edge-pressure-pan": {
@@ -1259,10 +1250,8 @@
   },
   "edge-oos-named": {
    "set": "website",
-   "ok": false,
-   "flags": [
-    "name said twice (plain, then as a link in brackets)"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "multi-chimney": {
@@ -1309,8 +1298,11 @@
   },
   "multi-no-nonstick": {
    "set": "website",
-   "ok": true,
-   "flags": [],
+   "ok": false,
+   "flags": [
+    "price ₹2140 not from a linked product (check which product)",
+    "price ₹2855 not from a linked product (check which product)"
+   ],
    "from": "2026-12-30"
   },
   "multi-induction-compare": {
@@ -1447,10 +1439,8 @@
   },
   "voice-compare": {
    "set": "website",
-   "ok": false,
-   "flags": [
-    "voice reply long (67 words)"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "p2-store-near": {
@@ -1611,8 +1601,10 @@
   },
   "p2-castiron-kadai": {
    "set": "website2",
-   "ok": true,
-   "flags": [],
+   "ok": false,
+   "flags": [
+    "range claim: \"All our cast iron kadais\""
+   ],
    "from": "2026-12-30"
   },
   "p2-svachh-3l": {
@@ -1893,10 +1885,8 @@
   },
   "m2-cookware-set": {
    "set": "website2",
-   "ok": false,
-   "flags": [
-    "talks about its search: \"search results\""
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "m2-blender-close": {
@@ -2213,8 +2203,10 @@
   },
   "la-marathi-voice-2": {
    "set": "language-ai",
-   "ok": true,
-   "flags": [],
+   "ok": false,
+   "flags": [
+    "price in Hindi words (write digits)"
+   ],
    "from": "2026-12-30"
   },
   "la-hindi-voice-stove": {

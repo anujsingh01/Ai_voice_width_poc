@@ -630,6 +630,8 @@ async function handleChat(req, res) {
 
   // English letters (Hinglish too): see BADHIYA.
   res.focusDoc = focusDoc;
+  res.stage = plan?.stage;
+  res.replyLang = lang;
   res.question = last.content;
   res.spoken = body.mode === "voice";
   res.wantsList = listOf;
@@ -721,6 +723,7 @@ async function handleChat(req, res) {
       res.write("Sorry, I can't help with that one. Is there a Prestige product I can help you find?");
       return res.end();
     }
+    reply = addClosing(res, reply);
     res.end(cardTrailer(reply, seen, last.content, focusDoc, res.wantsList));
   } catch (err) {
     if (err instanceof Anthropic.APIUserAbortError) return;
@@ -1146,6 +1149,31 @@ function compareSpecs(cards, docs) {
   return rows.slice(0, 6).map(([k, v]) => [k, v, differ(v)]);
 }
 
+// A sales reply that just stops ("...it heats evenly.") leaves the customer with
+// nothing to do next. The rules ask every model for a question or the card at the
+// end; when a model forgets (seen most in Hindi and Bengali), one short question in
+// the reply's language is added. Model-neutral: it runs for every engine.
+const NEXT_STEP_END = /\?|cart|card|कार्ट|कार्ड|কার্ট|கார்ட்|కార్ట్|ಕಾರ್ಟ್|કાર્ટ|കാർട്ട്|phone|e-?mail|फ़ोन|फोन|ईमेल|নম্বর|ইমেল/i;
+const OFFERED = /₹|\brupees?\b|रुपय|रुपये|रुपए|ரூபாய்|రూపాయ|ರೂಪಾಯ|টাকা|রুপি|രൂപ|રૂપિયા|\]\(https:\/\/shop\./i;
+const CLOSING = {
+  english: "Does this one suit you?", hinglish: "Yeh aapke liye theek rahega?", hindi: "क्या यह आपके लिए ठीक रहेगा?",
+  marathi: "हा तुम्हाला चालेल का?", bengali: "এটা কি আপনার জন্য ঠিক হবে?", tamil: "இது உங்களுக்கு சரியா இருக்குமா?",
+  telugu: "ఇది మీకు సరిపోతుందా?", kannada: "ಇದು ನಿಮಗೆ ಸರಿಹೊಂದುತ್ತದೆಯೇ?", gujarati: "શું આ તમને ફાવશે?", malayalam: "ഇത് നിങ്ങൾക്ക് ശരിയാകുമോ?",
+};
+export function closingLine(reply, stage, lang) {
+  if (!["discover", "choose", "objection"].includes(stage)) return "";
+  const t = String(reply).trim();
+  if (!t || !OFFERED.test(t)) return "";
+  const end = t.split(/(?<=[.!?।])\s+/).slice(-2).join(" ");
+  if (NEXT_STEP_END.test(end)) return "";
+  return `${/[.!।]$/.test(t) ? "" : "."} ${CLOSING[lang] ?? CLOSING.english}`;
+}
+function addClosing(res, reply) {
+  const close = closingLine(reply, res.stage, res.replyLang);
+  if (close) res.write(close);
+  return reply + close;
+}
+
 function cardTrailer(reply, docs, question = "", fallback = null, list = false) {
   // A product named only in passing, outside the links: "Magic Dry" inside the
   // link "PDI 07 Magic Dry Iron" isn't the Magic Dry Iron - Spark.
@@ -1498,6 +1526,7 @@ async function answerWithLocal(res, messages, voice, docs, model, mark, log, gon
     res.write(tail);
     log(used);
     if (!reply.trim()) return res.end("Sorry, I'm having trouble answering right now. Please try again in a moment.");
+    reply = addClosing(res, reply);
     res.end(cardTrailer(reply, seen, res.question ?? "", res.focusDoc, res.wantsList));
   } catch (err) {
     if (gone.aborted) return;
@@ -1610,6 +1639,7 @@ function answerWithCli(res, messages, voice, docs, model, mark, log, gone) {
     reply += tail;
     res.write(tail);
     log(used);
+    if (!stalled) reply = addClosing(res, reply);
     // The question is the last block of the last message (the notes come before it).
     res.end(cardTrailer(reply, seen, [].concat(messages.at(-1)?.content ?? "").map((b) => (typeof b === "string" ? b : b.text ?? "")).at(-1), res.focusDoc, res.wantsList));
   }

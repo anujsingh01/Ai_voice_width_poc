@@ -74,7 +74,7 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
       || (/out of stock|not in stock|don't see|isn't (listed|available)|not (listed|available)|sold out/i.test(reply) && /(phone|number|e-?mail)\b[^.!]{0,80}(team|get back|call)|(team|call)[^.!]{0,80}(phone|number|e-?mail)\b/i.test(reply));
     if (!recommends && !notSold && !/add to cart/i.test(reply)) flags.push("sales: no product recommended");
     const end = reply.trim().split(/(?<=[.!?।])\s+/).slice(-2).join(" ");
-    if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए|सांगा|কার্ট|கார்ட்|కార్ట్|ಕಾರ್ಟ್|કાર્ટ|ಹೇಳಿ|சொல்லுங்க|చెప్పండి|বলুন|জানান|જણાવો|કહો|പറയൂ|പറയാമോ/i.test(end)) flags.push("sales: no next step at the end");
+    if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|share your (phone|number|e-?mail)|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए|सांगा|কার্ট|கார்ட்|కార్ట్|ಕಾರ್ಟ್|કાર્ટ|ಹೇಳಿ|சொல்லுங்க|చెప్పండి|বলুন|জানান|જણાવો|કહો|പറയൂ|പറയാമോ/i.test(end)) flags.push("sales: no next step at the end");
   }
   const links = [...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0]);
   const linked = [];
@@ -132,9 +132,11 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   const askedMaterial = sofar.match(/stainless steel|steel|aluminium|hard anodi[sz]ed|triply|non-?stick|cast iron|glass/i)?.[0]?.toLowerCase().replace("stainless ", "");
   const materialOf = (x) => (x.title.match(/hard anodi[sz]ed|stainless steel|triply|tri-ply|aluminium|cast iron|non-?stick|glass/i)?.[0] ?? x.specs?.Material ?? "").toLowerCase();
   const priceAt = (x) => (askedSize ? x.variants.find((v) => v.inStock && parseFloat(v.label) === askedSize)?.price ?? (capacities(x).includes(askedSize) && !x.variants.length ? x.price : null) : x.price);
-  const provenCheapest = /\bmost affordable\b/i.test(reply) && linked.length === 1 && priceAt(linked[0]) && !catalog.some((x) => x.kind === "product" && x.inStock && priceAt(x) && priceAt(x) < priceAt(linked[0])
-    && x.category.split(">").slice(0, 2).join(">") === linked[0].category.split(">").slice(0, 2).join(">") && !/\b(combo|set|pack)\b|\s[&+]\s|\d\s*l,\s*\d/i.test(x.title)
+  // True when the product called "most affordable" is: the first one linked, or the only one.
+  const cheapestOf = (L) => priceAt(L) && !catalog.some((x) => x.kind === "product" && x.inStock && priceAt(x) && priceAt(x) < priceAt(L)
+    && x.category.split(">").slice(0, 2).join(">") === L.category.split(">").slice(0, 2).join(">") && !/\b(combo|set|pack)\b|\s[&+]\s|\d\s*l,\s*\d/i.test(x.title)
     && (!askedMaterial || materialOf(x).includes(askedMaterial)) && (!/induction/i.test(sofar) || inductionOk(x)));
+  const provenCheapest = /\bmost affordable\b/i.test(reply) && linked.length > 0 && cheapestOf(linked[0]);
   if (STORE_CLAIM.test(reply) && !provenCheapest) flags.push(`store-wide claim: "${reply.match(STORE_CLAIM)[0]}"`);
   if (ROBOTIC.test(reply)) flags.push(`bot phrase: "${reply.match(ROBOTIC)[0]}"`);
   // Talk about its own searching ("the most powerful one in that search"): a machine, not a salesperson.

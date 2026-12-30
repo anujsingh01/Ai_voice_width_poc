@@ -279,7 +279,9 @@ function searchProducts(index, input) {
     } else if (name.length) {
       // Sorted ("PEC 4.0 chopper price", "cheapest Svachh cooker"): sorted among
       // the model they named, not every cheaper product that shares a word.
-      const own = found.filter((d) => name.every((t) => tokenize(d.title).includes(t)));
+      // A dosa tawa is also the store's flat Omni Tawa (dosa and roti), not a concave roti tawa.
+      const dosaFlat = (d) => name.join(" ") === "dosa" && /\b(omni|flat)\s+tawa\b/i.test(d.title);
+      const own = found.filter((d) => name.every((t) => tokenize(d.title).includes(t)) || dosaFlat(d));
       if (own.some(buyable)) found = own;
     }
     if (input.category) {
@@ -330,6 +332,9 @@ function searchProducts(index, input) {
       const part = PART_WORDS.test(kind.join(" "));
       const isKind = (d) => {
         if (part && !COOKER_PART.test(d.category ?? "")) return false;
+        // An Omni (flat) tawa is the store's dosa-and-roti tawa: "a cheaper dosa tawa for gas"
+        // found 1 and called it the cheapest, with ₹905 Omni Tawas in stock.
+        if (kind.join(" ") === "dosa tawa" && /\b(omni|flat)\s+tawa\b/i.test(d.title) && !/\b\d+\s*-?\s*(pc|pcs|piece)s?\b|\bset\b|\s\+\s/i.test(d.title)) return true;
         // A set is the kind only if it holds one: the store files a fry pan,
         // kadai and sauce pan set under "Dosa Tawa".
         const set = /\b\d+\s*-?\s*(pc|pcs|piece)s?\b|\bset\b/i.test(d.title) && !kind.includes("set");

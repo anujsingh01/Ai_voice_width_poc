@@ -52,6 +52,7 @@
 |---|---|---|---|---|---|---|---|
 | 29 Dec (start) | 60/61 | 73/78 | 95/100 | 98/100 | 7/10 | 4/5 | 0 |
 | 30 Dec | 60/61 | 73/78 | 98/100 | 99/100 | 30/30 | 5/5 | 0 |
+| 31 Dec work (done 30 Dec pm) | 61/61 | 78/78 | 98/100 | 99/100 | 29/30 | 5/5 | 0 |
 
 ### 30 Dec: what changed
 
@@ -60,7 +61,26 @@
 - **Languages: 10 → 30 questions** (Tamil, Telugu, Bengali, Kannada, Gujarati, Marathi, Hindi, Hinglish; text and voice): 30 / 30.
 - **Fixes:** the fast lane reads "a family of four", "we are 3", "4 of us"; a cooker with no size starts at 5 L (Gujarati got 7.5 L); a size is never turned into people; no "gas or induction?" when the pick works on both (rules in `server/server.js`, `server/sales.js`, `server/planner.js`).
 
-### Left for 31 Dec (9)
+### 31 Dec work (done 30 Dec afternoon): what changed
+
+- Full exam on all 374 questions in Demo mode, then the failures re-asked: **370 / 374**.
+- **Search:** a cheaper "dosa tawa" now finds the flat Omni Tawas (₹905); before, it found 1 and called it the cheapest (`server/tools.js`).
+- **A closing question, in code:** a sales reply that ends with no question, card or call back gets one short question in the customer's language (`closingLine` in `server/server.js`, for Claude, local models and Demo alike). Fixed Hindi, Bengali and GST replies that just stopped.
+- **A cooker for a household they gave** goes straight to choosing (`server/sales.js`): "we are 6 people" no longer gets "gas or induction?".
+- **Checker:** a true "most affordable" with two products linked, and "share your phone number or email" as a next step.
+
+### Left (4)
+
+| Question | Fault |
+|---|---|
+| multi-no-nonstick, edge-ozonizer | Products named with a price but no link |
+| p2-castiron-kadai | "All our cast iron kadais" (a whole-range claim) |
+| la-marathi-voice-2 | Budget said in words ("पाच हजार") in a voice reply |
+
+Two (p2-castiron-kadai, multi-no-nonstick) came from ready answers stored before today's fixes and are asked fresh once the cache renews; the other two are fresh slips of rules the model already has.
+
+### Earlier list (29 Dec, 9): all fixed
+
 
 | Question | Fault |
 |---|---|

@@ -45,7 +45,10 @@ const OBJECTION = {
 // The two lines that go next to the question, or "" when there's nothing to add.
 export function salesNote(plan, voice, said) {
   if (!plan) return "";
-  const step = plan.stage === "objection" ? OBJECTION[plan.objection] ?? OBJECTION.doubt : STEP[plan.stage];
+  // A cooker for a household they've told us about: the size is settled, so it's time to choose,
+  // not to ask more ("we are 6 people, which cooker?" was answered "gas or induction?").
+  const stage = plan.stage === "discover" && Number(plan.shopper?.people) > 0 && /cooker/i.test(`${plan.shopper?.for ?? ""} ${plan.searches?.map((x) => x.query).join(" ") ?? ""}`) && !/induction cooktop|rice cooker/i.test(plan.shopper?.for ?? "") ? "choose" : plan.stage;
+  const step = stage === "objection" ? OBJECTION[plan.objection] ?? OBJECTION.doubt : STEP[stage];
   const lines = [shopperLine(plan.shopper, said), step ? `SALES STEP: ${step}${voice ? " It's a voice call: say it in at most 3 short sentences." : ""}` : ""].filter(Boolean);
   return lines.length ? `(${lines.join("\n")})` : "";
 }
