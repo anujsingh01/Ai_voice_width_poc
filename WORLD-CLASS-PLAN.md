@@ -46,6 +46,33 @@
   - `/review.html`: 👎 and notes appear as problems ("Tester said it was wrong", "Tester's note"), worst first;
   - the hourly live log check, and the daily report on the Mac.
 
+## Phone test (for testers, about 10 minutes per phone)
+
+Open `https://width.20-40-57-182.sslip.io/?tester=YourName` on the phone, tap the chat, then the mic. Do each line; after each answer tap 👍 or 👎, and say or type a note for anything odd.
+
+| # | Where | Say | It should |
+|---|---|---|---|
+| 1 | Quiet room | "I need a pressure cooker for four people" | Suggest a 5 L, out loud, within about 3 seconds |
+| 2 | Quiet room | "Is it okay for induction?" | Answer about the same cooker |
+| 3 | Quiet room | Interrupt it halfway: "wait, show me a kadai" | Stop talking and answer about kadais |
+| 4 | Quiet room | "मुझे मिक्सर चाहिए, पाँच हज़ार तक" | Answer in Hindi (or Hinglish), under ₹5,000 |
+| 5 | Quiet room | One line in your own language (Tamil, Marathi, Bengali...) | Answer in that language |
+| 6 | TV or people talking nearby | "Show me a dosa tawa" | Hear you, not the TV |
+| 7 | Noisy room | Say nothing for 10 seconds | Not answer the noise |
+| 8 | Anywhere | "feedback, it was slow" | Say "Noted, thank you" and keep listening |
+| 9 | Anywhere | "I'll buy it" | Tell you to tap Add to cart on the card |
+| 10 | Anywhere | Lock the phone, unlock, tap the mic again | Listen again without reloading |
+
+Phones to cover: one iPhone (Safari), one Android (Chrome), one cheap Android if possible. Note the phone model in the first note ("feedback, iPhone 13, Safari").
+
+## Speed (measured)
+
+- **Live, 24 Dec (28 voice turns, before tester mode):** wait after the customer's last word: median **3.94 s**, slowest 10% **4.64 s**. 10 of 28 over 4 s.
+- **Now reported hourly, split by where the wait goes** (`.github/logs-remote.sh`): hearing the end of speech, server to first sound, the server's first words by source (fast lane, ready answer, AI) and the planning step. Testers' voice turns fill these in.
+- **On this Mac (Demo):** fast-lane answers start in 0.02 s, ready answers 2.5 s (they waited for the planning step), AI answers about 4 s (the Demo app is slower than the live API).
+- **Cut (30 Dec):** plans for first questions are now kept on disk (`data/cache/plans.json`), so after a deploy or restart a ready answer starts at once: **2.6 s → 0.05 s** on this Mac for "मुझे इंडक्शन के लिए कढ़ाई चाहिए".
+- **Target:** median under 3 s after the last word on live, slowest 10% under 4 s.
+
 ## Scores, day by day
 
 | Day | questions | hundred | website | website2 | languages | prices | Tester notes open |
@@ -53,6 +80,7 @@
 | 29 Dec (start) | 60/61 | 73/78 | 95/100 | 98/100 | 7/10 | 4/5 | 0 |
 | 30 Dec | 60/61 | 73/78 | 98/100 | 99/100 | 30/30 | 5/5 | 0 |
 | 31 Dec work (done 30 Dec pm) | 61/61 | 78/78 | 98/100 | 99/100 | 29/30 | 5/5 | 0 |
+| 1 Jan work (done 30 Dec pm) | 61/61 | 78/78 | 98/100 | 99/100 | 30/30 | 5/5 | 0 |
 
 ### 30 Dec: what changed
 
@@ -69,13 +97,13 @@
 - **A cooker for a household they gave** goes straight to choosing (`server/sales.js`): "we are 6 people" no longer gets "gas or induction?".
 - **Checker:** a true "most affordable" with two products linked, and "share your phone number or email" as a next step.
 
-### Left (4)
+### Left (3)
 
 | Question | Fault |
 |---|---|
 | multi-no-nonstick, edge-ozonizer | Products named with a price but no link |
 | p2-castiron-kadai | "All our cast iron kadais" (a whole-range claim) |
-| la-marathi-voice-2 | Budget said in words ("पाच हजार") in a voice reply |
+| ~~la-marathi-voice-2~~ | ~~Budget said in words ("पाच हजार")~~ fixed 30 Dec pm (voice rule: repeat their numbers as digits) |
 
 Two (p2-castiron-kadai, multi-no-nonstick) came from ready answers stored before today's fixes and are asked fresh once the cache renews; the other two are fresh slips of rules the model already has.
 

@@ -1,6 +1,6 @@
 {
  "engine": "claude (demo: Claude app, Sonnet)",
- "made": "2026-12-30T11:02:43.389Z",
+ "made": "2026-12-30T11:11:08.759Z",
  "answersFrom": "2026-12-30 to 2026-12-30",
  "results": {
   "cooker-2": {
@@ -2203,10 +2203,8 @@
   },
   "la-marathi-voice-2": {
    "set": "language-ai",
-   "ok": false,
-   "flags": [
-    "price in Hindi words (write digits)"
-   ],
+   "ok": true,
+   "flags": [],
    "from": "2026-12-30"
   },
   "la-hindi-voice-stove": {

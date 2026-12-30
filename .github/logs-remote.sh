@@ -34,6 +34,7 @@ scrub() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/<email>/g; s/(\+
       console.log("AI cost in these days $" + t.cost, "| this month $" + t.monthToDateSpend, "of $" + r.budget);
       console.log("voice turns", v.turns, "| wait after last word: median", v.medianWaitSec, "s, slowest 10%", v.p90WaitSec, "s | cut in", Math.round((v.cutInShare || 0) * 100) + "%", "| room talk ignored", v.ignored);
       console.log("voice flags", JSON.stringify(v.flags || {}), "| listening by", JSON.stringify(v.byStt || {}));
+      console.log("voice wait split: hearing the end", v.medianDetectSec, "s | server to first sound", v.medianReplySec, "s | server first words by source", JSON.stringify(v.serverFirstSec || {}), "| planning step", JSON.stringify(v.planSec || null));
       console.log("\nvoice turns that went wrong:", (r.failures || []).length);
       for (const f of (r.failures || []).slice(-25)) console.log("  " + at(f.t) + " " + (f.flags || []).join(",") + " wait " + Math.round((f.waitMs || 0) / 100) / 10 + "s | asked: " + clean(f.asked, 100) + " | reply: " + clean(f.reply, 90));
       const a = await get("/api/answers?days=" + d);

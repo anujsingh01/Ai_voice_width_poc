@@ -240,6 +240,15 @@ export class Usage {
       medianReplySec: turns.length ? round(median(pick(turns, "replyMs")) / 1000, 2) : null,
       cutInShare: turns.length ? round(turns.filter((e) => e.cutIn).length / turns.length, 4) : null,
       byStt, flags: flagCounts,
+      // Where the wait goes, on the server: its first words for voice questions by
+      // where the answer came from, and the planning step (Speed, WORLD-CLASS-PLAN.md).
+      serverFirstSec: (() => {
+        const msgs = events.filter((e) => (e.type === "msg" || e.type === "ready") && e.mode === "voice" && e.firstMs > 0 && e.tier !== "plan" && e.v !== WARMUP);
+        const by = {};
+        for (const e of msgs) (by[e.type === "ready" ? "ready" : e.tier === "fast" ? "fastlane" : "ai"] ??= []).push(e.firstMs);
+        return Object.fromEntries(Object.entries(by).map(([k, l]) => [k, { n: l.length, median: round(median(l) / 1000, 2), p90: round(pct(l, 0.9) / 1000, 2) }]));
+      })(),
+      planSec: (() => { const l = events.filter((e) => e.type === "msg" && e.tier === "plan" && e.totalMs > 0).map((e) => e.totalMs); return l.length ? { n: l.length, median: round(median(l) / 1000, 2), p90: round(pct(l, 0.9) / 1000, 2) } : null; })(),
       ignored: events.filter((e) => e.type === "ignored" && e.v !== WARMUP).length,
     };
     const sum = (k) => rows.reduce((s, r) => s + r[k], 0);

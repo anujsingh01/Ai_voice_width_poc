@@ -7,3 +7,5 @@ data/failures/
 data/callbacks.json
 data/callbacks.json.tmp
 data/answers/
+data/cache/plans.json
+data/cache/plans.json.tmp

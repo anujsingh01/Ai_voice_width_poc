@@ -22,7 +22,7 @@ import { plannerPrompt, plannerInput, parsePlan, runPlan } from "./planner.js";
 import { pickTier } from "./router.js";
 import { Usage, costOf } from "./usage.js";
 import { saveSettings, mask } from "./settings.js";
-import { AnswerCache, questionKey, fingerprint, normalize } from "./cache.js";
+import { AnswerCache, PlanCache, questionKey, fingerprint, normalize } from "./cache.js";
 import { Verify, whatsappReady } from "./verify.js";
 import { salesNote, storeOffers, styleFor } from "./sales.js";
 import { startWhisper, transcribe } from "./stt.js";
@@ -185,7 +185,7 @@ const VOICE_NOTE =
 // Repeated next to every question, where the model reads it last: the few
 // selling rules that drift in long chats.
 const REMINDER = "(Reply rules: answer this latest message in the script they wrote it in: Malayalam script gets Malayalam script, Tamil gets Tamil, Devanagari gets Devanagari, and English letters (Hinglish too) get English letters, never another script. If they're shopping, recommend a specific in-stock product from the results above, written as a markdown link [name](url) with its price and discount, and why it suits them; every product you name gets its link, even one mentioned in passing or for comparison ('cheaper than the [name](url) at ₹...'), never a bare URL. If what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). End with one short next step, last (a question goes at the very end, never first with more after it): a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Add to cart only puts it in their cart; never say it confirms or places the order (not \"order confirm ho jayega\", \"order ho jayega\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before. If you've already asked something twice and they still haven't said (gas or induction?), don't ask it again: recommend what suits both and say so in a few words. When the product you recommend works on both gas and induction, don't ask whether they cook on gas or induction (it fits either): ask something else that helps them choose, or point to the card.)";
-const REMINDER_VOICE = "(Reply rules: answer this latest message. Every number as digits, in every language and script (\"960 रुपये\", \"1.7 लीटर\", \"40%\"), never spelled out in words, and never correct yourself mid-reply. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step, last (a question goes at the very end, never first with more after it): a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Add to cart only puts it in their cart; never say it confirms or places the order (not \"order confirm ho jayega\", \"order ho jayega\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before. If you've already asked something twice and they still haven't said (gas or induction?), don't ask it again: recommend what suits both and say so in a few words. When the product you recommend works on both gas and induction, don't ask whether they cook on gas or induction (it fits either): ask something else that helps them choose, or point to the card.)";
+const REMINDER_VOICE = "(Reply rules: answer this latest message. Every number as digits, in every language and script (\"960 रुपये\", \"1.7 लीटर\", \"40%\"), never spelled out in words, even when you repeat a number they said in words (\"पाच हजार\" → \"5,000\"), and never correct yourself mid-reply. If they're shopping, name one specific in-stock product from the results above with its price and discount, and why it suits them; if what they asked for isn't there, say so briefly and recommend the closest one. Say a product works on induction only if its Base says so. Cooker sizes follow the size guide for their household (two people: 2-3 L, not 5 L). It's a phone call: at most 3 short sentences, about 40 words, one product; if you need to ask something, ask it at the end. End with one short next step, last (a question goes at the very end, never first with more after it): a question, or tap the card to add it to your cart (they add it themselves from the card; never offer to add it for them: not \"want to go ahead and add it to your cart?\" or \"shall I add it?\", but \"tap Add to cart on the card if it suits you\"). Add to cart only puts it in their cart; never say it confirms or places the order (not \"order confirm ho jayega\", \"order ho jayega\"). Never offer to check or look something up later yourself; if you don't have the answer, offer once to have our team get back to them and ask for their phone number or email. If they ruled something out (only for gas, not induction, not aluminium), never recommend a product that has it, in this reply or later ones; when nothing in the results fits, say so plainly in one sentence and ask whether they'd like to see other options, instead of showing ones that don't fit. A product that works on gas and induction does work on gas: you may say that once, but don't keep offering those to someone who asked for gas only. The results are a few matches, not the whole store: never say a product is the only one of its kind or that the store has just one, unless a FACTS line gives that count. When they ask for another one, show a different product from the results than the one you showed before. If you've already asked something twice and they still haven't said (gas or induction?), don't ask it again: recommend what suits both and say so in a few words. When the product you recommend works on both gas and induction, don't ask whether they cook on gas or induction (it fits either): ask something else that helps them choose, or point to the card.)";
 
 const hits = new Map();
 function rateLimited(ip, bucket = "chat", perMinute = 20) {
@@ -1297,32 +1297,34 @@ const PLANNER = plannerPrompt(index);
 // The same chat always gets the same plan, so a repeated question skips the
 // planning step. Plans name searches, not prices, so they don't go stale; the
 // searches themselves always run on the current catalogue.
-const plans = new Map();
+const plans = new PlanCache(path.join(here, "..", "data", "cache", "plans.json"));
 async function makePlan(messages, visitor, signal) {
   const key = fingerprint(PLANNER, normalize(plannerInput(messages)), mode(), ...engineTag());
   if (plans.has(key)) return plans.get(key);
   const text = await askPlanner(messages, visitor, signal);
   if (parsePlan(text) && !signal?.aborted) {
-    if (plans.size >= 2000) plans.delete(plans.keys().next().value);
-    plans.set(key, text);
+    // A first question with nothing private in it is kept across restarts.
+    const users = messages.filter((m) => m.role === "user");
+    plans.set(key, text, users.length === 1 && !!questionKey(String(users[0].content)));
   }
   return text;
 }
 async function askPlanner(messages, visitor, signal) {
   const input = plannerInput(messages);
+  const t0 = Date.now(); // the planning step's time, for the speed report
   if (mode() === "live") {
     const r = await api().messages.create({
       model: FAST_MODEL, max_tokens: 500, thinking: { type: "disabled" }, output_config: { effort: "low" },
       system: [{ type: "text", text: PLANNER, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: input }],
     }, { signal });
-    usage.message({ visitor, tier: "plan", model: r.model, mode: "text", usage: r.usage, firstMs: 0, totalMs: 0 });
+    usage.message({ visitor, tier: "plan", model: r.model, mode: "text", usage: r.usage, firstMs: 0, totalMs: Date.now() - t0 });
     return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
   }
   if (mode() === "local") {
     const r = await localChat({ model: localFastModel(), system: PLANNER, messages: [{ role: "user", content: input }], maxTokens: 500, signal });
     if (process.env.DEBUG) console.log(`local planner: ${r.usage.input_tokens} in, ${r.usage.output_tokens} out`);
-    usage.message({ visitor, tier: "plan", model: localFastModel(), mode: "text", usage: r.usage, firstMs: 0, totalMs: 0 });
+    usage.message({ visitor, tier: "plan", model: localFastModel(), mode: "text", usage: r.usage, firstMs: 0, totalMs: Date.now() - t0 });
     return r.text;
   }
   const child = takePlanner();

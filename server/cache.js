@@ -73,3 +73,40 @@ export class AnswerCache {
     this.timer.unref?.();
   }
 }
+
+// Plans for first questions ("5 litre cooker"), kept on disk so a deploy or a
+// restart doesn't make the first customers wait for the planning step again
+// (the ready answers above need the plan before they can be checked). A plan's
+// key holds the planner prompt, so a rule change makes new ones; plans name
+// searches, not prices, so they don't go stale. Same privacy rule as answers:
+// short first questions only, nothing that looks like a number or an email.
+const PLAN_AGE = 30 * 24 * 3600e3;
+export class PlanCache {
+  constructor(file, size = 2000) {
+    this.file = file;
+    this.size = size;
+    this.map = new Map();
+    try {
+      for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")))) if (Date.now() - v.at < PLAN_AGE) this.map.set(k, v);
+    } catch {}
+  }
+  has(key) { return this.map.has(key); }
+  get(key) { return this.map.get(key)?.text; }
+  // keep: write this one to disk (a first question with nothing private in it).
+  set(key, text, keep = false) {
+    this.map.delete(key);
+    if (this.map.size >= this.size) this.map.delete(this.map.keys().next().value);
+    this.map.set(key, { text, at: Date.now(), keep });
+    if (keep) this.dirty();
+  }
+  dirty() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      const kept = Object.fromEntries([...this.map].filter(([, v]) => v.keep));
+      fs.writeFile(tmp, JSON.stringify(kept), (err) => (err ? console.error("Plan cache save failed:", err.message) : fs.rename(tmp, this.file, () => {})));
+    }, 2000);
+    this.timer.unref?.();
+  }
+}
