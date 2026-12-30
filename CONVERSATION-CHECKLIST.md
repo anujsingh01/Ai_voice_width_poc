@@ -84,6 +84,7 @@ Decided in one place, `replyLanguage` in server/server.js, from the customer's o
 | 3.12 | A cooker with no size or household given | Start with a 5 L (most families) and ask; never lead with 7.5 L+ | OK (fixed 30 Dec) |
 | 3.13 | "A cheaper dosa tawa" | Search the flat Omni Tawas too; call one the cheapest only if it is | OK (fixed 30 Dec, tools.js) |
 | 3.14 | A sales reply that just stops, no question or card | Code adds one short question in their language (closingLine) | OK (added 30 Dec) |
+| 3.15 | Hindi voice in Devanagari ("मुझे कुकर चाहिए") | Plain requests answered at once by the fast lane, in Hinglish; anything else to the planner | OK (added 30 Dec) |
 
 ## 4. The answer itself
 

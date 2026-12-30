@@ -319,6 +319,8 @@ async function handleChat(req, res) {
     res.end = (c, ...a) => (keep(c), end(c, ...a));
     res.on("finish", () => {
       try {
+        // The answer searched the store again before its first word (a whole extra AI round).
+        if (res.usedTools) info.searched = true;
         review.record({
           visitor: body.visitor, test: tester || isLocal(req) && /test/i.test(String(body.visitor)), tester: body.tester, mode: body.mode === "voice" ? "voice" : "text",
           lang, page: page?.url, device: deviceOf(req.headers["user-agent"]), messages, asked, raw: Buffer.concat(sent).toString(),
@@ -410,7 +412,7 @@ async function handleChat(req, res) {
   // not a fresh answer that once said tapping Add to cart places the order.
   const closing = focusDoc && !callbackTurn && !longTalk ? fastPlan([...messages.slice(0, -1).filter((m) => m.role === "user").map((m) => m.content), asked], { spoken, lastReply }) : null;
   info.callback = callbackTurn;
-  const plan = closing?.ready ? closing : callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : refining ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : focusDoc ? { done: true, searches: [], policy: STORE_TOPIC.exec(asked)?.[0] ?? "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await makePlan(messages, visitor, gone.signal).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
+  const plan = closing?.ready ? closing : callbackTurn ? { done: !contact.partial, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", contact: true } : refining ? { done: true, searches: [], policy: "", shopper: {}, stage: "choose", objection: "", focus: true } : focusDoc ? { done: true, searches: [], policy: STORE_TOPIC.exec(asked)?.[0] ?? "", shopper: {}, stage: "choose", objection: "", focus: true } : fast ?? parsePlan(await timed(info, makePlan(messages, visitor, gone.signal)).catch((err) => (gone.signal.aborted || console.error("Planner failed:", err.message), "")));
   if (gone.signal.aborted) return;
   info.stage = plan?.stage;
   // Voice turns sent at a pause: first say whether the customer has finished.
@@ -1298,6 +1300,8 @@ const PLANNER = plannerPrompt(index);
 // planning step. Plans name searches, not prices, so they don't go stale; the
 // searches themselves always run on the current catalogue.
 const plans = new PlanCache(path.join(here, "..", "data", "cache", "plans.json"));
+// The planning step's time on this answer, for the speed report (0 when the plan was saved).
+async function timed(info, p) { const t0 = Date.now(); try { return await p; } finally { info.planMs = Date.now() - t0; } }
 async function makePlan(messages, visitor, signal) {
   const key = fingerprint(PLANNER, normalize(plannerInput(messages)), mode(), ...engineTag());
   if (plans.has(key)) return plans.get(key);

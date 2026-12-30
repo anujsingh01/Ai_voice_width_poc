@@ -129,7 +129,37 @@ const ANSWER_NUMBER = "(\\d{1,2}|one|two|three|four|five|six|seven|eight|ek|do|t
 // objection}), or null to use the planner. userTurns: what the customer typed
 // or said, oldest first, the latest last (without notes the server adds).
 // lastReply: the assistant's previous reply, for follow-ups.
+// Hindi speech comes back from the listener in Devanagari ("मुझे पांच लीटर का कुकर
+// चाहिए"), and went to the planning step (a second or more) even when it's a plain
+// request the fast lane answers at once in English letters. Everyday shopping words
+// are written the Hinglish way first; a message with any other Devanagari word is
+// left as it is, so it still goes to the planner. Nuktas are dropped (ज़/ज, ढ़/ढ).
+const DEV_WORDS = Object.fromEntries(Object.entries({
+  "मुझे": "mujhe", "मुझको": "mujhko", "हमें": "hume", "हमको": "humko", "मेरे": "mere", "मेरा": "mera", "मेरी": "meri", "हमारे": "hamare",
+  "चाहिए": "chahiye", "चाहिये": "chahiye", "चाहिएं": "chahiye", "एक": "ek", "कोई": "koi", "अच्छा": "accha", "अच्छी": "accha", "अच्छे": "accha", "बढ़िया": "badhiya", "बढिया": "badhiya",
+  "सबसे": "sabse", "सस्ता": "sasta", "सस्ती": "sasti", "सस्ते": "saste", "दिखाओ": "dikhao", "दिखाइए": "dikhaiye", "दिखाइये": "dikhaiye", "बताओ": "batao", "बताइए": "bataiye", "बताइये": "bataiye",
+  "के": "ke", "का": "ka", "की": "ki", "को": "ko", "लिए": "liye", "लिये": "liye", "वाला": "wala", "वाली": "wali", "वाले": "wale", "है": "hai", "हैं": "hain", "क्या": "kya", "कौनसा": "which", "कौनसी": "which",
+  "में": "mein", "पर": "par", "पे": "pe", "तक": "tak", "से": "se", "कम": "kam", "नीचे": "neeche", "अंदर": "andar", "अन्दर": "andar", "घर": "ghar", "लोग": "log", "लोगों": "logon", "बहुत": "bahut",
+  "दो": "do", "तीन": "teen", "चार": "char", "पांच": "paanch", "पाँच": "paanch", "छह": "chhe", "छः": "chhe", "सात": "saat", "आठ": "eight",
+  "लीटर": "litre", "लिटर": "litre", "वाट": "watt", "बर्नर": "burner", "रुपये": "rupaye", "रुपए": "rupaye", "रुपया": "rupaye", "सेंटीमीटर": "cm",
+  "प्रेशर": "pressure", "कुकर": "cooker", "मिक्सर": "mixer", "ग्राइंडर": "grinder", "मिक्सी": "mixie", "कढ़ाई": "kadai", "कढाई": "kadai", "कड़ाही": "kadai", "कढ़ाही": "kadai",
+  "तवा": "tawa", "तावा": "tawa", "डोसा": "dosa", "दोसा": "dosa", "गैस": "gas", "चूल्हा": "chulha", "स्टोव": "stove", "इंडक्शन": "induction", "केतली": "kettle", "केटल": "kettle", "इलेक्ट्रिक": "electric",
+  "कुकटॉप": "cooktop", "चिमनी": "chimney", "फ्राई": "fry", "पैन": "pan", "स्टील": "steel", "स्टेनलेस": "stainless", "नॉन": "non", "स्टिक": "stick", "नॉनस्टिक": "non-stick",
+}).map(([k, v]) => [k.normalize("NFC").replace(/\u093C/g, ""), v]));
+export function romanHindi(text) {
+  const t = String(text).normalize("NFC").replace(/\u093C/g, "");
+  if (!/[\u0900-\u097F]/.test(t)) return text;
+  let unknown = false;
+  const out = t.replace(/[\u0900-\u097F]+/g, (w) => {
+    const r = DEV_WORDS[w.replace(/[।॥]/g, "")];
+    if (r === undefined && !/^[।॥]+$/.test(w)) unknown = true;
+    return r ?? " ";
+  }).replace(/\s+/g, " ").trim();
+  return unknown ? text : out;
+}
+
 export function fastPlan(userTurns, { spoken = "", lastReply = "" } = {}) {
+  userTurns = userTurns.map((t) => romanHindi(t));
   const latest = String(userTurns.at(-1) ?? "").trim();
   if (!latest || latest.length > 120) return null;
   if (spoken && !/^(english|hindi)$/i.test(spoken)) return null; // the rules speak English and Hinglish only

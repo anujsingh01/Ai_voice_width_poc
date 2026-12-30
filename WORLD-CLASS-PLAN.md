@@ -71,6 +71,9 @@ Phones to cover: one iPhone (Safari), one Android (Chrome), one cheap Android if
 - **Now reported hourly, split by where the wait goes** (`.github/logs-remote.sh`): hearing the end of speech, server to first sound, the server's first words by source (fast lane, ready answer, AI) and the planning step. Testers' voice turns fill these in.
 - **On this Mac (Demo):** fast-lane answers start in 0.02 s, ready answers 2.5 s (they waited for the planning step), AI answers about 4 s (the Demo app is slower than the live API).
 - **Cut (30 Dec):** plans for first questions are now kept on disk (`data/cache/plans.json`), so after a deploy or restart a ready answer starts at once: **2.6 s → 0.05 s** on this Mac for "मुझे इंडक्शन के लिए कढ़ाई चाहिए".
+- **Live split (30 Dec, the same 28 turns):** hearing the end of speech 0.54 s; server to first sound 3.43 s; the server's first words for AI answers median 2.96 s, slowest 10% 5.99 s. Most of the wait is the server.
+- **Cut 2 (30 Dec): Hindi voice in the fast lane.** The listener writes Hindi speech in Devanagari, which always went to the planning step. Everyday shopping words are now read as Hinglish (`romanHindi` in `server/fastlane.js`), so "चार लोगों के लिए कुकर चाहिए" starts in **0.09 s instead of about 3 s** on this Mac, answered in Hinglish. Any unknown word still goes to the planner.
+- **Now recorded per answer:** the planning step's time and whether the answer searched the store again before its first word (`voiceSpeed` in the hourly answers summary). On this Mac no voice answer searched again; the planning step was 2.55 s of the 4.2 s.
 - **Target:** median under 3 s after the last word on live, slowest 10% under 4 s.
 
 ## Scores, day by day

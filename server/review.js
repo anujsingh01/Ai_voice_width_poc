@@ -151,6 +151,7 @@ export class Review {
       id: crypto.randomUUID(), t: Date.now(), v: String(visitor ?? "").slice(0, 40), test: !!test || undefined, tester: testerName(tester),
       mode, lang: lang || undefined, page: page || undefined, device: device || undefined, q: scrub(asked, 600), prev, reply: scrub(reply, 2500), cards,
       firstMs, totalMs, source: info.source, stage: info.stage, callback: info.callback || undefined,
+      planMs: info.planMs ?? undefined, searched: info.searched || undefined,
     };
     e.issues = this.check(e, reply, messages);
     fs.appendFile(path.join(this.dir, `${day(e.t)}.jsonl`), JSON.stringify(e) + "\n", (err) => err && console.error("Answer log write failed:", err.message));
@@ -379,6 +380,15 @@ export class Review {
         testerDown: items.filter((e) => e.issues.some((x) => x.kind === "tester_down")).length,
         testerNotes: items.reduce((s, e) => s + e.issues.filter((x) => x.kind === "tester_note").length, 0),
         phoneProblems: phone.length,
+        // Voice speed: first words when the answer came straight from the plan's results,
+        // and when it searched again first; and the planning step.
+        voiceSpeed: (() => {
+          const v = items.filter((e) => e.mode === "voice" && e.firstMs > 0 && (e.source ?? "model") === "model");
+          const med = (l) => (l.length ? Math.round(l.slice().sort((a, b) => a - b)[Math.floor(l.length / 2)] / 100) / 10 : null);
+          const plain = v.filter((e) => !e.searched).map((e) => e.firstMs), again = v.filter((e) => e.searched).map((e) => e.firstMs);
+          const plans = items.filter((e) => e.planMs > 0).map((e) => e.planMs);
+          return { fromPlan: { n: plain.length, medianSec: med(plain) }, searchedAgain: { n: again.length, medianSec: med(again) }, planStep: { n: plans.length, medianSec: med(plans) } };
+        })(),
         aiChecked: items.filter((e) => e.ai).length,
         aiCost: Math.round(items.reduce((s, e) => s + (e.ai?.cost ?? 0), 0) * 1e4) / 1e4,
       },

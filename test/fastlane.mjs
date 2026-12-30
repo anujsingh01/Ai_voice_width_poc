@@ -16,6 +16,14 @@ const FAST = [
   [["mujhe 3 litre cooker chahiye"], { query: "pressure cooker 3 litre", size_litres: 3 }],
   [["chaar logon ke liye cooker chahiye"], { size_litres: 5, people: 4 }],
   [["Which pressure cooker is best for a family of four?"], { size_litres: 5, people: 4 }],
+  // Hindi speech written in Devanagari by the listener: plain shopping words take the fast lane.
+  [["चार लोगों के लिए कुकर चाहिए"], { query: "pressure cooker 5 litre", size_litres: 5, people: 4 }],
+  [["मुझे 3 लीटर का कुकर चाहिए"], { size_litres: 3 }],
+  [["इंडक्शन के लिए कढ़ाई चाहिए"], { query: "kadai", induction: true }],
+  [["मिक्सर 4000 तक"], { query: "mixer grinder", max_price: 4000 }],
+  [["सबसे सस्ती केतली दिखाओ"], { query: "electric kettle", sort: "price_low_to_high" }],
+  [["मुझे डीप फ्राई के लिए कढ़ाई चाहिए"], null], // "deep fry" isn't a word it knows: planner
+  [["मला कुकर हवा आहे"], null], // Marathi: planner
   [["we are 3 of us, which cooker"], { size_litres: 3.5, people: 3 }],
   [["teen logon ke liye cooker batao"], { size_litres: 3.5, people: 3 }],
   [["pressure cooker"], { query: "pressure cooker", stage: "discover", searches: 1 }],
@@ -64,7 +72,7 @@ const PLANNER = [
   "mujhe ek",
   "cooker aur kadai dono chahiye",
   "induction cooker",
-  "मुझे 5 लीटर कुकर चाहिए",
+  "मुझे 5 लीटर कुकर चाहिए, steel वाला नहीं", // a Devanagari word it doesn't know ("नहीं"): planner
   "எனக்கு குக்கர் வேண்டும்",
   "Svachh pressure cooker 5 litre",
   "new cookers",
