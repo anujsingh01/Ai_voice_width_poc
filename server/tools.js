@@ -119,6 +119,14 @@ const COOKER_PART = /gasket|cooker separator|spare/i; // categories of cooker sp
 const KINDS = ["pressure cooker", "induction cooktop", "gas stove", "mixer grinder", "wet grinder", "juicer mixer grinder", "air fryer", "rice cooker", "hand blender", "sandwich maker", "water purifier", "kettle", "toaster", "chimney", "kadai", "tawa", "fry pan", "otg", "oven", "juicer", "idli", "hob", "flask", "bottle", "lunch box", "casserole", "tope", "handi", "cookware set", "wok", "sauce pan", "iron", "vacuum cleaner", "dishwasher", "gasket", "whistle", "safety valve", "knife", "mop", "ladder", "dust bin", "gas lighter", "lighter", "cutter", "barbeque", "dispenser", "cooker separator", "separator"].map((k) => k.split(" "));
 const stem = (t) => t.replace(/(es|s)$/, "");
 const KIND_WORDS = new Set(KINDS.flatMap((k) => k));
+// A title's words with "tri-ply" written "triply", kept per title (asked thousands of times in a search).
+const FLAT = new Map();
+function flatWords(text) {
+  let w = FLAT.get(text);
+  if (!w) { w = tokenize(String(text).toLowerCase().replace(/\btri[\s-]?ply\b/g, "triply")); if (FLAT.size > 20000) FLAT.clear(); FLAT.set(text, w); }
+  return w;
+}
+
 function kindOf(query) {
   // An induction cooktop's "whistle counter" is a feature, not a cooker whistle.
   const q = tokenize(query).map(stem).join(" ").replace(/\bwhistle (counter|count|counting)\b/g, "whistlecounter");
@@ -293,7 +301,11 @@ function searchProducts(index, input) {
     }
     // A model they named comes first, in stock or not, so the answer can say
     // "the Deluxe Plus is out of stock" instead of quietly talking about another.
-    const name = tokenize(query).filter((t) => !GENERIC.has(t) && !/^\d/.test(t));
+    // Words of the category asked for are the kind, not a model: "sandwich maker" in
+    // Sandwich Maker is also the "Sandwich Toaster" and "Single Sandwich Fixed" pages
+    // (a "cheaper one?" once found only the one titled Maker and called it the cheapest).
+    const kindWords = new Set(tokenize(String(input.category ?? "")));
+    const name = tokenize(query).filter((t) => !GENERIC.has(t) && !/^\d/.test(t) && !kindWords.has(t));
     let named = [];
     if (name.length && (!input.sort || input.sort === "relevance")) {
       named = index.docs.filter((d) => d.kind === "product" && name.every((t) => tokenize(d.title).includes(t)));
@@ -316,6 +328,14 @@ function searchProducts(index, input) {
       const namedInFull = (d) => words.length >= 4 && nameWords >= 2 && words.every((t) => tokenize(d.title).includes(t));
       const before = found;
       found = found.filter((d) => inCategory(d, want) || namedInFull(d));
+      // A model name they typed ("Splendid", "Typhoon"): every product of that model,
+      // wherever the website files them ("Prestige Splendid
+      // 1.6 litre" under Triply said the store has none; it's under Stainless Steel).
+      const model = words.filter((t) => !GENERIC.has(t) && !KIND_WORDS.has(t) && !/^\d/.test(t) && !kindWords.has(t) && t.length >= 4 && !/^(litres?|liters?|ltrs?|inch(es)?|watts?|burners?|pieces?|black|silver|red|blue|green|white)$/.test(t));
+      const hasModel = (d) => model.every((t) => tokenize(d.title).includes(t));
+      // (A pack with one in it, "Svachh cooker + Splendid kadai", doesn't count.)
+      const single = (d) => hasModel(d) && !/\s\+\s/.test(d.title);
+      if (model.length) found = [...before.filter(single), ...found.filter((d) => !single(d))];
       // A sub-category that misses ("Toasters > Griller" for a pop-up toaster,
       // filed under "Toasters > Sandwich Maker"): the rest of its parent group
       // follows, so the customer isn't told the store has only one.
@@ -367,7 +387,8 @@ function searchProducts(index, input) {
       const filed = (d) => ` ${tokenize(d.category ?? "").map(stem).join(" ")} `.includes(want);
       // A product whose title has every word they typed ("Cast Iron Scratch
       // Resistant Round Base Kadai") stays on top wherever the store files it.
-      const words = tokenize(query).filter((t) => t !== "prestige");
+      // (Sizes aside: "28.5" is written "Dia 28.5 Cm" or "28.5cm".)
+      const words = tokenize(query).filter((t) => t !== "prestige" && !/^\d/.test(t));
       const allIn = (d) => words.length >= 3 && words.every((t) => tokenize(d.title).includes(t));
       const same = found.filter(isKind).sort((a, b) => allIn(b) - allIn(a) || filed(b) - filed(a));
       // No such part in the store (whistles aren't sold online): say so rather than show cooktops.
@@ -375,6 +396,16 @@ function searchProducts(index, input) {
       // here, so the fallback shows the sold-out ones and says so, rather than
       // a mixer grinder that mentions water.
       if (same.length || part || (input.in_stock_only !== false && index.docs.some((d) => d.kind === "product" && isKind(d)))) found = same;
+    }
+    // A set or pack ("Omega Deluxe Festive Pack 4 Pc Set (... Kadai ...)") after the single
+    // products, unless they asked for one: "omega deluxe kadai" led with the 4-piece set.
+    const SETLIKE = /\b\d+\s*-?\s*(pc|pcs|piece)s?\b|\bset\b|\bpack\b|\bcombo\b|\s\+\s/i;
+    // Only when a single product has every word they typed, too.
+    // (Sizes and units aside; "tri-ply" and "triply" are one word.)
+    const typedWords = flatWords(query).filter((t) => t !== "prestige" && !/^\d/.test(t) && !/^(litres?|liters?|ltrs?|l|cm|ml|watts?|w)$/.test(t));
+    const hasAll = (d) => typedWords.length >= 2 && typedWords.every((t) => flatWords(d.title).includes(t));
+    if ((!input.sort || input.sort === "relevance") && !SETLIKE.test(query) && !/\bkit\b/i.test(query) && found.some((d) => hasAll(d) && !SETLIKE.test(d.title))) {
+      found = [...found.filter((d) => !SETLIKE.test(d.title) || !hasAll(d)).filter((d) => hasAll(d)), ...found.filter((d) => SETLIKE.test(d.title) && hasAll(d)), ...found.filter((d) => !hasAll(d))];
     }
     if (input.material && MATERIAL[input.material]) {
       const [has, not] = MATERIAL[input.material];

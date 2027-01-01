@@ -119,6 +119,22 @@ Phones to cover: one iPhone (Safari), one Android (Chrome), one cheap Android if
 | 1 Jan work (done 30 Dec pm) | 61/61 | 78/78 | 98/100 | 99/100 | 30/30 | 5/5 | 0 |
 | 2 Jan work (done 30 Dec pm) | 61/61 | 78/78 | 99/100 | 100/100 | 30/30 | 5/5 | 12 → 0 | 10/10 | 10/10 |
 
+### 1,000 tester-style cases (31 Dec – 1 Jan)
+
+Built from the 24 Dec tester sheet by `test/gen-tester-cases.mjs` (`test/tester-cases.json`, the `tester-cases` set in the model exam); run on this Mac in Demo mode, no keys.
+
+| Run | Score | What changed before it |
+|---|---|---|
+| a (770, no product kinds) | 634/770 | first run |
+| b (770) | 737/770 | noise, fake/partial contacts, small talk in voice, language asks, checker fixes |
+| c | 926/1000 | product kinds added; "cheaper sandwich maker" search |
+| d | 957/1000 | model names across categories (Splendid), gift budgets, "Hindi please" repeats the last answer, photo rule, symbols not emails |
+| f | **976/1000** | single products before sets, bulk orders to the team, picture trouble shows the product, detail follow-ups stay on the product |
+
+Per kind in run f: noise 60/60, contact 109/110, policy 99/100, inject 80/80, language 120/120, upset 20/20, gift 79/80, typos 117/120, named 109/120, bulk 49/50, photos 55/60, small talk 80/80.
+Runs g and i were spoiled by the local Claude app (time-outs at 6 parallel parts, then its sign-in expired); after them the 1.5 L Splendid pans, the concave tawa and the "2-3 people" checker were fixed.
+Left: the demo model sometimes names one of two fitting sizes, says "most affordable", or pitches a product after taking a number.
+
 ### 30 Dec: what changed
 
 - **Scoring false alarms fixed** (`test/quality.mjs`): other sizes of a linked product, several of one ("2 packs = ₹1,380"), next steps in Kannada, Bengali and other languages, rupees said in Marathi or Tamil, an honest "out of stock / not sold" with a call back, and a follow-up about the product already shown. `node test/quality.mjs --rescore` re-checks saved answers with no AI.

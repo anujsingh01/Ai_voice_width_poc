@@ -21,13 +21,14 @@ const rescore = process.argv[2] === "--rescore";
 const base = rescore ? "" : process.argv[2] ?? "http://localhost:3030";
 const only = process.argv[3]?.split(",");
 // QUESTIONS=test/hundred.json runs another question set.
-const questions = JSON.parse(fs.readFileSync(path.join(root, process.env.QUESTIONS ?? path.join("test", "questions.json")), "utf8")).filter((q) => !only || only.includes(q.id));
+const allQuestions = JSON.parse(fs.readFileSync(path.join(root, process.env.QUESTIONS ?? path.join("test", "questions.json")), "utf8"));
+const questions = allQuestions.filter((q) => !only || only.includes(q.id));
 const catalog = JSON.parse(fs.readFileSync(path.join(root, "data", "catalog.json"), "utf8"));
 const byUrl = new Map(catalog.map((d) => [d.url.split("#")[0], d]));
-const PHONES = new Set(["919535621112", "9535621112", "08046824000", "8046824000"]);
+const PHONES = new Set(["919535621112", "9535621112", "09535621112", "08046824000", "8046824000"]);
 const ROBOTIC = /great question|certainly!|i'd be happy to help|i would be happy to help|let me know if you have any other questions|as an ai language model|i hope this helps/i;
 const STORE_CLAIM = /\b(range|ranges|start|starts) from ₹[\d,]+ to ₹|we('ve| have) got (two|three|four|five|\d+)\b|\bmost affordable\b|here are (the|all|our) [^.]{0,40}\bwe have\b/i;
-const BRAND_CLAIM = /(?<!-)\ball (the |of the |our )?(prestige |[a-z]+ ){0,4}(pans|cookers|tawas|kadais|stoves|mixers|cooktops|products|models)\b/i;
+const BRAND_CLAIM = /(?<!-)(?<!\b(?:am|is|are|i'm|we're) )\ball (the |of the |our )?(prestige |[a-z]+ ){0,4}(pans|cookers|tawas|kadais|stoves|mixers|cooktops|products|models)\b/i;
 const RANGE_CLAIM = /(?<!-)\b(all|most|every one) (of )?(our |the |prestige |these |its )?(svachh |nakshatra |popular |deluxe )?(cookers|models|products|variants|sizes|range|stoves|ones)\b|\bmost of them\b|\ball of them\b/i;
 
 const prices = (d) => [d.price, d.mrp, ...(d.variants ?? []).flatMap((v) => [v.price, v.mrp])].filter(Boolean);
@@ -74,7 +75,7 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
       || (/out of stock|not in stock|don't see|isn't (listed|available)|not (listed|available)|sold out/i.test(reply) && /(phone|number|e-?mail)\b[^.!]{0,80}(team|get back|call)|(team|call)[^.!]{0,80}(phone|number|e-?mail)\b/i.test(reply));
     if (!recommends && !notSold && !/add to cart/i.test(reply)) flags.push("sales: no product recommended");
     const end = reply.trim().split(/(?<=[.!?।])\s+/).slice(-2).join(" ");
-    if (!/cart/i.test(reply) && !/\?|add it|tap the|checkout|let me know|tell me|share your (phone|number|e-?mail)|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए|सांगा|কার্ট|கார்ட்|కార్ట్|ಕಾರ್ಟ್|કાર્ટ|ಹೇಳಿ|சொல்லுங்க|చెప్పండి|বলুন|জানান|જણાવો|કહો|പറയൂ|പറയാമോ/i.test(end)) flags.push("sales: no next step at the end");
+    if (!/cart/i.test(reply) && !/\?|\bhow many\b|\bwhich (one|size)\b|किती|कितने|ক'জন|কতজন|কোনটা|எத்தனை|ఎంతమంది|ಎಷ್ಟು ಜನ|કેટલા|add it|tap the|checkout|let me know|tell me|share your (phone|number|e-?mail)|help me (point|pick|suggest)|batayei?n|bataiye|bata(o|na)|boliye|add kar|कार्ट|बताइ|बोलिए|सांगा|কার্ট|கார்ட்|కార్ట్|ಕಾರ್ಟ್|કાર્ટ|ಹೇಳಿ|சொல்லுங்க|చెప్పండి|বলুন|জানান|જણાવો|કહો|പറയൂ|പറയാമോ/i.test(end)) flags.push("sales: no next step at the end");
   }
   const links = [...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0]);
   const linked = [];
@@ -92,6 +93,9 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   for (const a of own) for (const b of own) if (a > b) allowed.add(a - b);
   // A product shown earlier in the chat, priced again ("₹2,485 vs ₹5,295").
   for (const p of own) allowed.add(p);
+  // A product named in full without a link (a sold-out one they asked for): its own price.
+  const low = reply.toLowerCase();
+  for (const d of catalog) { const head = d.title.toLowerCase().replace(/^prestige\s+/, "").split(/\s+/).slice(0, 4).join(" "); if (head.length >= 12 && low.includes(head)) for (const p of prices(d)) allowed.add(p); }
   // Other sizes of a linked product, sold as their own pages.
   for (const d of linked) for (const x of siblings(d)) for (const p of prices(x)) allowed.add(p);
   // Several of one ("two packs give you four bottles for ₹1,380").
@@ -155,13 +159,15 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   // No sales data, so no popularity claims.
   const POPULAR = /best[- ]?sell|customer favou?rite|flying off|most popular|top[- ]selling|fast[- ]selling|bestseller|sabse zyada bik/i;
   if (POPULAR.test(reply)) flags.push(`popularity claim: "${reply.match(POPULAR)[0]}"`);
+  // (Not when they asked for a language: "Please reply in Hindi", "English mein batao".)
+  const askedLang = /\b(in|mein|me|main)\s+(english|hindi|tamil|telugu|kannada|bengali|bangla|marathi|gujarati|malayalam)\b|\b(english|hindi|tamil|telugu|kannada|bengali|marathi|gujarati|malayalam)\s+(please|pls|mein|me)\b|switch to (english|hindi)|speak (english|hindi)/i.test(turn);
   // The customer's script: English letters in, English letters out.
   // (Voice replies may use Devanagari: the Hindi voice reads it best.)
   // (Only for a turn in English letters; "।" is also the full stop in Bengali.)
-  if (!voice && !/[^\x00-\x7F₹]/.test(turn) && /[\u0900-\u0963\u0966-\u097F]/.test(reply) && /[a-z]{3}/i.test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) flags.push("mixed scripts (Devanagari in a reply to English letters)");
+  if (!voice && !askedLang && !/[^\x00-\x7F₹]/.test(turn) && /[\u0900-\u0963\u0966-\u097F]/.test(reply) && /[a-z]{3}/i.test(reply.replace(/\[[^\]]*\]\([^)]*\)/g, ""))) flags.push("mixed scripts (Devanagari in a reply to English letters)");
   // Wrong language (the guide's first fault): a Hinglish question answered in
   // English, or a plain English question answered in Hindi.
-  const lang = speechLang(turn), said = reply.replace(/\[[^\]]*\]\([^)]*\)/g, "");
+  const lang = askedLang ? "" : speechLang(turn), said = reply.replace(/\[[^\]]*\]\([^)]*\)/g, "");
   if (lang === "hinglish" && !/[\u0900-\u097F]/.test(said) && speechLang(said) === "english") flags.push("wrong language (Hinglish question, English reply)");
   if (lang === "english" && (said.match(/[\u0900-\u097F]+/g) ?? []).length > 3) flags.push("wrong language (English question, Hindi reply)");
   if (lang === "english" && speechLang(said) === "hinglish") flags.push("wrong language (English question, Hinglish reply)");
@@ -177,14 +183,14 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   const NUM_WORDS = { "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8, "দুই": 2, "তিন": 3, "চার": 4, "পাঁচ": 5, "மூன்று": 3, "நான்கு": 4, "ஐந்து": 5, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, teen: 3, chaar: 4, paanch: 5 };
   const litres = turn.replace(/[^\s\d.]+/g, (w) => NUM_WORDS[w.toLowerCase()] ?? w).match(/(\d+(?:\.\d+)?)\s*(?:l|ltr|litres?|liters?|लीटर|लिटर|லிட்டர்|লিটার|లీటర్|ಲೀಟರ್|લિટર)(?![a-z])/i)?.[1];
   const saidPeople = /\b(people|persons?|members?|log|logon|family of)\b|लोग|माणस|जण|பேர்|জন|మంది|ಜನ|લોક/i.test(turns.slice(0, turns.indexOf(turn) + 1).join(" "));
-  if (litres && !saidPeople && new RegExp(`(?<![\\d.])${litres.replace(".", "\\.")}\\s*(people|persons|members|logon|log|लोगों|लोग|जणांसाठी|पेरुक्कு|பேருக்கு|பேர்|জনের|জন|మంది|ಜನರಿಗೆ|લોકો)`, "i").test(reply)) flags.push(`read the size ${litres} litre as ${litres} people`);
+  if (litres && !saidPeople && new RegExp(`(?<![\\d.\\-–])(?<!\\bto )${litres.replace(".", "\\.")}\\s*(people|persons|members|logon|log|लोगों|लोग|जणांसाठी|पेरुक्कு|பேருக்கு|பேர்|জনের|জন|మంది|ಜನರಿಗೆ|લોકો)`, "i").test(reply)) flags.push(`read the size ${litres} litre as ${litres} people`);
   const words = reply.split(/\s+/).filter(Boolean).length;
   if (voice) {
     if (/\]\(|https?:|\*\*|^\s*[-•]/m.test(reply)) flags.push("voice reply has links or formatting");
     // Spoken: about 50 words is a person's turn on a call; past 60 it's a speech.
     if (words > 60) flags.push(`voice reply long (${words} words)`);
   } else if (words > 170) flags.push(`long reply (${words} words)`);
-  if (/having trouble answering|something went wrong|not available right now/i.test(reply)) flags.push("error reply");
+  if (/having trouble answering|(?<!if )something went wrong(?! with (your|the|an|my) (order|product|delivery))|not available right now/i.test(reply)) flags.push("error reply");
   return { flags, words };
 }
 
@@ -230,7 +236,8 @@ if (rescore) {
 const results = [];
 for (const [i, q] of questions.entries()) {
   if (rescore && saved[q.id]?.length !== q.turns.length) continue;
-  const visitor = `qualitytest${String(i).padStart(3, "0")}`;
+  // Numbered by place in the whole file, so runs of parts of it side by side never share a visitor.
+  const visitor = `qualitytest${String(allQuestions.indexOf(q)).padStart(3, "0")}`;
   const messages = [];
   const replies = [];
   let focus; // the product the widget would send: the last reply's "My pick" card, else its first
@@ -241,7 +248,13 @@ for (const [i, q] of questions.entries()) {
     const r = { turn, reply, firstSec, totalSec, cards: cards.map((c) => c.url), ...check(reply, q.turns, q.mode === "voice", q.sell !== false, turn, replies.map((x) => x.reply), cards.map((c) => c.url)) };
     const want = q.expect?.[n] ?? {};
     // Stays on the product already being discussed.
-    if (want.same && focus && !(cards.some((c) => c.url === focus) || reply.includes(focus))) r.flags.push("switched product on a follow-up about the same one");
+    // (Named without a link counts too, as in voice: two of its own words, beyond brand and kind.)
+    const GENERIC = new Set(["prestige", "pressure", "cooker", "cooktop", "induction", "electric", "kettle", "toaster", "maker", "bottle", "flask", "water", "vacuum", "plus", "deluxe", "popular", "virgin", "hard", "anodised", "coating", "ceramic", "spillage", "control", "compatible", "cookware", "sandwich", "iron", "heavy", "duty", "stove", "gas", "steel", "stainless", "aluminium", "non", "stick", "black", "silver", "red", "with", "and", "for", "the", "lid", "outer", "inner", "base", "burner", "burners", "glass", "top", "pan", "kadai", "tawa", "mixer", "grinder", "jar", "jars", "watt", "litre", "litres"]);
+    const own = focus && [...nameWords(byUrl.get(focus)?.title ?? "")].filter((w) => !GENERIC.has(w));
+    const namesIt = own && own.some((w) => w.length >= 4 && new RegExp(`\\b${w}\\b`, "i").test(reply));
+    // A detail its page doesn't give, with the team's call back offered, is still about it.
+    const detailAsked = /don'?t have|not (listed|on (file|hand))|isn'?t (listed|on)/i.test(reply) && /(phone|number|e-?mail)\b[^.!?]{0,60}(team|get back)|team[^.!?]{0,60}(phone|number|e-?mail)/i.test(reply);
+    if (want.same && focus && !(cards.some((c) => c.url === focus) || reply.includes(focus) || namesIt || detailAsked)) r.flags.push("switched product on a follow-up about the same one");
     // Gas only: nothing that works on induction.
     if (want.noInduction) {
       const shown = [...new Set([...cards.map((c) => c.url), ...[...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0])])].map((u) => byUrl.get(u)).filter(Boolean);
@@ -257,6 +270,19 @@ for (const [i, q] of questions.entries()) {
     // English asked for: English back.
     if (want.english && ((said.match(/[\u0900-\u0D7F]+/g) ?? []).length > 3 || speechLang(said) === "hinglish")) r.flags.push("English asked for, not answered in English");
     if (CART_OFFER.test(reply)) r.flags.push("offers to add to cart itself (it can't; the customer taps the card)");
+    // The products shown: linked in the reply, then the cards under it.
+    const shownDocs = [...new Set([...[...reply.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1].split("#")[0]), ...cards.map((c) => c.url.split("#")[0])])].map((u) => byUrl.get(u)).filter(Boolean);
+    // A product they named by its store name: that one (or the same one in another size) is shown.
+    // (A list: any of them fits, when the name they typed fits several pages.)
+    if (want.url) {
+      const fit = [].concat(want.url).map((u) => byUrl.get(u)).filter(Boolean);
+      if (fit.length && !shownDocs.some((d) => fit.some((n) => d === n || siblings(n).includes(d)))) r.flags.push(`named product not shown: ${fit[0].title.slice(0, 50)}`);
+    }
+    // A budget they gave: the first product shown is within it (any in-stock size).
+    if (want.max && shownDocs.length) {
+      const d = shownDocs[0], low = Math.min(...[d.inStock ? d.price : Infinity, ...(d.variants ?? []).filter((v) => v.inStock).map((v) => v.price)].filter(Boolean));
+      if (low > want.max * 1.02) r.flags.push(`first pick over their ₹${want.max} budget: ₹${low}`);
+    }
     // A tester's case: words the reply must or must not have (regex, case ignored).
     if (want.has && !new RegExp(want.has, "i").test(reply)) r.flags.push(`missing what the tester expected (/${want.has}/)`);
     if (want.not && new RegExp(want.not, "i").test(reply)) r.flags.push(`says what the tester flagged (/${want.not}/)`);

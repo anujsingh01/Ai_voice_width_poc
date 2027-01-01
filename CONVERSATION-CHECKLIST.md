@@ -92,6 +92,15 @@ Decided in one place, `replyLanguage` in server/server.js, from the customer's o
 | 3.20 | A named product that's sold out while similar ones are in stock | Says that exact one is out of stock first, then the nearest | OK (added 30 Dec) |
 | 3.21 | Switching to English by voice after Tamil | Listener not locked to Tamil; English written in English | OK (added 30 Dec) |
 | 3.22 | Product photos, prices and stock match the store today | Live store copy re-read weekly (Catalogue refresh workflow); its age in /api/health and the hourly check | OK (added 30 Dec; the copy was 55 days old) |
+| 3.23 | Keyboard mash or symbols ("asdfgh", "@@@@", "w@#$%123") | "Couldn't make that out", offers to carry on; never read as an email, a greeting or an attack (`server/noise.js`, `test/noise.mjs`) | OK (added 31 Dec) |
+| 3.24 | A fake or half number or email ("9999999999", "1234567890", "ravi@") | Asks for the full one; never says it was noted (`server/callbacks.js`) | OK (added 31 Dec) |
+| 3.25 | Small talk ("cricket tonight", "Diwali next month", "got my first salary") | One warm line, one fitting product with its link, a light question; never corrects their dates (`server/moments.js`) | OK (added 31 Dec) |
+| 3.26 | "Cheaper one?", "price?", "how many years warranty?" after a product | About the product just shown; cheaper means the same kind, lower price | OK (added 31 Dec) |
+| 3.27 | "Hindi please", "Switch to English" after an answer | The same product and facts again in that language; no new pick | OK (added 31 Dec) |
+| 3.28 | A gift with a small budget ("Max 1000") | The first product is within the budget (bottles, flasks, pans, kettles) | OK (added 31 Dec) |
+| 3.29 | "Show me a photo", "the picture isn't loading" | The product with its card (the photo is on it); never "I can't show photos" | OK (added 31 Dec) |
+| 3.30 | "40 pieces", "dealer price", "return gifts" | Our team handles bulk orders; asks for phone or email | OK (added 31 Dec) |
+| 3.31 | A model name typed ("Splendid 1.6 litre", "omega deluxe kadai") | That model first, wherever the store files it; single products before sets | OK (added 31 Dec) |
 
 ## 4. The answer itself
 

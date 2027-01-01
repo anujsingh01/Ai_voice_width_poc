@@ -91,9 +91,9 @@ function phoneIn(text) {
     const d = r.replace(/\D/g, "");
     const mobile = d.replace(/^(91|0)(?=[6-9]\d{9}$)/, "");
     // Not a real number: one digit over and over ("0000000000", "9999999999"),
-    // or a landline whose code starts 00. Treated as a number that's not right,
+    // counting up or down ("0123456789"), or a landline whose code starts 00. Treated as a number that's not right,
     // so the customer is asked again.
-    const fake = /^(\d)\1+$/.test(d.replace(/^(91|0)/, "")) || /(\d)\1{6,}/.test(d) || /^00/.test(d);
+    const fake = /^(\d)\1+$/.test(d.replace(/^(91|0)/, "")) || /(\d)\1{6,}/.test(d) || /^00/.test(d) || (d.length >= 8 && ("01234567890123".includes(d) || "98765432109876".includes(d)));
     if (!fake && /^[6-9]\d{9}$/.test(mobile)) return { phone: mobile };
     if (!fake && /^0[1-9]\d{8,9}$/.test(d)) return { phone: d };
     if (d.length >= 6 && d.length <= 12 && d.length > partial.length) partial = d;
@@ -101,6 +101,8 @@ function phoneIn(text) {
   // Part of a number, only when it's clearly a number being given (mostly
   // digits, or "my number is…"), not "under 10000".
   const t = spokenDigits(text);
+  // A message that is only a few digits ("98765"): part of a number, if a call back was offered.
+  if (!partial && /^[\d\s-]+$/.test(t.trim()) && (t.match(/\d/g) ?? []).length >= 3) partial = t.replace(/\D/g, "");
   const digits = (t.match(/\d/g) ?? []).length, letters = (t.match(/[^\d\s\p{P}]/gu) ?? []).length;
   return partial && (digits >= letters || /number|mobile|phone|नंबर|मोबाइल|फ़ोन|फोन/i.test(text)) ? { partial } : {};
 }
@@ -115,10 +117,14 @@ function emailIn(text) {
   return m ? m[0].toLowerCase() : "";
 }
 
+// An email that isn't complete ("priya at gmail", "ravi@", "ravi.gmail.com"): asked again, never taken.
+const PARTIAL_MAIL = /^[a-z][\w.-]*@[a-z.-]*$|^@[a-z]+\.(?:com|in)$|\b[\w.]+\s+(?:at|@)\s+(?:gmail|yahoo|hotmail|outlook|rediffmail|icloud)\b|\b[\w.]+\.(?:gmail|yahoo|hotmail|outlook|rediffmail)\.(?:com|in)\b|^[a-z][\w.-]*@@[\w.-]+$/i;
 export function contactIn(text) {
   const email = emailIn(text);
   const { phone, partial } = phoneIn(email ? String(text).replace(/\S+@\S+/g, " ") : text);
-  return { phone: phone ?? "", email, partial: phone || email ? "" : partial ?? "" };
+  const t = String(text ?? "").trim();
+  const partialEmail = !email && !phone && t.length <= 60 && PARTIAL_MAIL.test(t) ? t : "";
+  return { phone: phone ?? "", email, partial: phone || email ? "" : partial ?? "", partialEmail };
 }
 
 // The assistant's last reply offered a call back.
