@@ -36,6 +36,14 @@ function spokenName(title) {
   return t.split(" ").slice(0, 5).join(" ");
 }
 
+const SAID_KIND = /\b(pressure cooker|rice cooker|mixer grinder|wet grinder|juicer mixer grinder|gas stove|gas table|induction cooktop|dosa tawa|roti tawa|omni tawa|tawa|kadai|fry pan|sauce pan|milk pan|electric kettle|kettle|air fryer|otg|chimney|sandwich maker|hand blender|water bottle|flask|idli cooker|paniyarakkal)\b/i;
+function spokenWithKind(d, label, size) {
+  const name = spokenName(d.title);
+  const kind = (d.title.match(SAID_KIND)?.[0] ?? label ?? "").toLowerCase();
+  const has = kind && name.toLowerCase().includes(kind.split(" ").at(-1));
+  return `${name}${kind && !has ? ` ${kind}` : ""}${size ? `,${size}` : ""}`;
+}
+
 const num = (s) => Number(String(s).match(/(\d+(?:\.\d+)?)/)?.[1]);
 const cmOf = (s) => num(String(s).match(/(\d+(?:\.\d+)?)\s*cm\b/i)?.[0] ?? "");
 // Family sizes for pans: a 12 cm kadai is a tadka pan, not a kadai.
@@ -138,7 +146,8 @@ export function fastReply(index, plan, latest, { voice = false, lastReply = "", 
 
   const size = v.label && /\d/.test(v.label) ? ` ${v.label}` : "";
   // Spoken replies name the product without a link; its card still shows.
-  const link = voice ? `${spokenName(d.title)}${size}` : `[${spokenName(d.title)}${size}](${d.url})`;
+  // A listener can't see the card, so the spoken name says what it is: "the Omega Deluxe dosa tawa, 28 cm".
+  const link = voice ? spokenWithKind(d, label, size) : `[${spokenName(d.title)}${size}](${d.url})`;
   // Spoken replies stay short (about 40 words): no MRP, a spoken close.
   const deal = v.off >= 5 ? (hi || voice ? `${inr(v.price)}, ${v.off}% off` : `${inr(v.price)}, ${v.off}% off the ${inr(v.mrp)} MRP`) : inr(v.price);
   const f = feature(d, s, label);

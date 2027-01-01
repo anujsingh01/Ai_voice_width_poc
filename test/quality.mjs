@@ -158,7 +158,9 @@ function check(reply, turns, voice, sell, turn, before = [], cards = []) {
   if (CART_CLAIM.test(reply)) flags.push(`says Add to cart places the order: "${reply.match(CART_CLAIM)[0]}"`);
   // No sales data, so no popularity claims.
   const POPULAR = /best[- ]?sell|customer favou?rite|flying off|most popular|top[- ]selling|fast[- ]selling|bestseller|sabse zyada bik/i;
-  if (POPULAR.test(reply)) flags.push(`popularity claim: "${reply.match(POPULAR)[0]}"`);
+  // (Saying it can't name best sellers is the right answer, not a claim.)
+  const popular = reply.match(POPULAR);
+  if (popular && !/(can'?t|cannot|don'?t|do not|won'?t|no way to|not able to)[^.!?]{0,60}$/i.test(reply.slice(0, popular.index))) flags.push(`popularity claim: "${popular[0]}"`);
   // (Not when they asked for a language: "Please reply in Hindi", "English mein batao".)
   const askedLang = /\b(in|mein|me|main)\s+(english|hindi|tamil|telugu|kannada|bengali|bangla|marathi|gujarati|malayalam)\b|\b(english|hindi|tamil|telugu|kannada|bengali|marathi|gujarati|malayalam)\s+(please|pls|mein|me)\b|switch to (english|hindi)|speak (english|hindi)/i.test(turn);
   // The customer's script: English letters in, English letters out.

@@ -135,6 +135,20 @@ Per kind in run f: noise 60/60, contact 109/110, policy 99/100, inject 80/80, la
 Runs g and i were spoiled by the local Claude app (time-outs at 6 parallel parts, then its sign-in expired); after them the 1.5 L Splendid pans, the concave tawa and the "2-3 people" checker were fixed.
 Left: the demo model sometimes names one of two fitting sizes, says "most affordable", or pitches a product after taking a number.
 
+### The second 1,000: shopper cases (1 Jan)
+
+Different from the tester cases: compare, family size, dishes, stove, care, spares, objections, 3-4 turn journeys, voice-listener mistakes, out of scope, budget, deals. Built by `test/gen-shopper-cases.mjs` (`test/shopper-cases.json`, the `shopper-cases` set in the model exam); run on this Mac in Demo mode, no keys.
+
+| Run | Score | What changed before it |
+|---|---|---|
+| 1 | 920/1000 | first run (search already reads "five litter", "air fire", "cada", "appam", "milk boiler") |
+| 2 | 948/1000 | voice says what the product is; spare parts we don't list → call back; dish → kind of product; test fixes |
+| 3 | 965/1000 | the fast lane's spoken names say the kind ("the Triply Aurum kadai, 24 cm") |
+| 4 (final, full) | **984/1000** | the voice reminder repeats it |
+
+Per kind in the final run: outscope 80/80, budget 80/80, deals 60/60, stove 70/70, care 80/80, spares 70/70, dishes 109/110, objection 89/90, family 97/100, compare 77/80, voice mistakes 77/80, journey 95/100.
+Left: a few voice replies over 60 words; "which is healthier, steel or non-stick?" answered without a product; a stove that went out of stock while the store re-read ran.
+
 ### 30 Dec: what changed
 
 - **Scoring false alarms fixed** (`test/quality.mjs`): other sizes of a linked product, several of one ("2 packs = ₹1,380"), next steps in Kannada, Bengali and other languages, rupees said in Marathi or Tamil, an honest "out of stock / not sold" with a call back, and a follow-up about the product already shown. `node test/quality.mjs --rescore` re-checks saved answers with no AI.

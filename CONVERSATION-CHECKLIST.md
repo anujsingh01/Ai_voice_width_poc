@@ -101,6 +101,11 @@ Decided in one place, `replyLanguage` in server/server.js, from the customer's o
 | 3.29 | "Show me a photo", "the picture isn't loading" | The product with its card (the photo is on it); never "I can't show photos" | OK (added 31 Dec) |
 | 3.30 | "40 pieces", "dealer price", "return gifts" | Our team handles bulk orders; asks for phone or email | OK (added 31 Dec) |
 | 3.31 | A model name typed ("Splendid 1.6 litre", "omega deluxe kadai") | That model first, wherever the store files it; single products before sets | OK (added 31 Dec) |
+| 3.32 | Voice-listener mistakes ("five litter", "air fire", "non stick cada", "for sex people", "stainless steal") | The right product, as if typed correctly (`server/search.js` word fixes) | OK (added 1 Jan) |
+| 3.33 | A product named by voice | Says what it is with its name ("the Omega Deluxe dosa tawa, 28 cm"), since the listener can't see the card (`VOICE_NOTE`, `REMINDER_VOICE`, `server/fastreply.js`) | OK (added 1 Jan) |
+| 3.34 | A dish or cooking job ("bake a cake", "puttu", "momos", "appam", "boil milk") | The kind of product that makes it (planner rule; appam/paniyaram → paniyarakkal, milk → milk pan) | OK (added 1 Jan) |
+| 3.35 | A spare part the website doesn't sell (whistle, valve, handle, blade, another brand's part) | Says so, gives customer care or a call back; never a different part instead | OK (added 1 Jan) |
+| 3.36 | "When will it reach Bangalore?" | The store doesn't publish delivery days: checkout shows the date for their pin code, or our team confirms; nothing invented | OK (added 1 Jan) |
 
 ## 4. The answer itself
 

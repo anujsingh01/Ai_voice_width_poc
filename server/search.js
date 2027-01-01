@@ -19,6 +19,10 @@ const SYNONYMS = {
   nonstick: "non-stick", induction: "induction", cooktop: "induction cooktop", chimney: "chimney",
   kettle: "electric kettle", toaster: "toaster", oven: "oven otg", otg: "oven otg", sandwich: "sandwich maker",
   flask: "flask bottle", bottle: "bottle flask", tiffin: "lunch box tiffin", fridge: "refrigerator",
+  // Spelled the way they sound, or the way a voice listener writes them down.
+  cada: "kadai kadhai", kada: "kadai kadhai", kadhi: "kadai kadhai", thava: "tawa tava", dava: "tawa tava",
+  appe: "paniyarakkal appe", appam: "paniyarakkal appe", paniyaram: "paniyarakkal appe", paniyarakkal: "paniyarakkal appe", kuzhi: "paniyarakkal appe",
+  mekar: "maker", steal: "steel", coocker: "pressure cooker", coker: "pressure cooker", kooker: "pressure cooker",
   // Hindi (Devanagari)
   "कुकर": "pressure cooker", "तवा": "tawa", "कढ़ाई": "kadai", "कड़ाही": "kadai", "चूल्हा": "gas stove",
   "मिक्सी": "mixer grinder", "मिक्सर": "mixer grinder", "बर्तन": "cookware", "इंडक्शन": "induction",
@@ -34,6 +38,14 @@ const PHRASES = [
   [/\b(iron|lohe\s+ki|lohe\s+ka|loha)\s+(kadai|kadhai|tawa|tava|pan|skillet)\b/gi, "cast iron $2"],
   [/\b(cleaning\s+tools?|mops?|pocha|poncha)\b/gi, "magic mop cleanhome"],
   [/\bcookware\s+set\b/gi, "cookware combo set"],
+  // A voice listener's mistakes: "air fire", "mix a grinder", "for sex people".
+  [/\bair\s*fire(s|r)?\b/gi, "air fryer"],
+  [/\bmix\s+a\s+grinder\b/gi, "mixer grinder"],
+  [/\bfor\s+sex\s+(people|persons|members)\b/gi, "for six $1"],
+  [/\bmilk\s+boilers?\b/gi, "milk pan"],
+  // "five litter", "one point five litre": the size as digits, the way product names write it.
+  [/\b(one|two|three|four|five|six|seven|eight|nine|ten|twelve)(?:\s+point\s+(five|zero|two|seven))?\s+(litres?|liters?|litters?|ltrs?)\b/gi, (m, a, b) => `${{ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 }[a.toLowerCase()]}${b ? `.${{ five: 5, zero: 0, two: 2, seven: 7 }[b.toLowerCase()]}` : ""} litre`],
+  [/(\d)\s*litters?\b/gi, "$1 litre"],
   // "Cast iron that needs no seasoning": the pre-seasoned and enamel-coated ones.
   [/\b(no|without|zero|less|minimal|doesn'?t need|does not need|needs? no|free of)\s+seasoning\b|\bseasoning[- ]free\b/gi, "preseasoned enamel coated"],
   // Cleaning that isn't the kitchen floor: a vacuum cleaner does sofas and car seats.

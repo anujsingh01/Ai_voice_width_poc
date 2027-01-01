@@ -50,6 +50,7 @@ Full runbook: **`LOCAL-LLM.md`**. The short version:
   Then `curl -s localhost:3030/api/health` must show `"mode":"demo"`. For local mode add `MODE=local LOCAL_LLM_MODEL=<model> LOCAL_LLM_TIMEOUT_MS=400000` before `DEBUG=1`.
 - Tests with no model: `node test/language.mjs`, `node test/fastlane.mjs`, `node test/noise.mjs`, `node test/exam.mjs search`.
 - The 1,000 tester-style cases: `node test/gen-tester-cases.mjs --verify https://<site>` rebuilds `test/tester-cases.json` from the catalogue (run after a store re-read); they run in the model exam as the `tester-cases` set.
+- The second 1,000 (compare, family size, dishes, stove, care, spares, objections, journeys, voice mistakes, out of scope, budget, deals): `node test/gen-shopper-cases.mjs --verify https://<site>` rebuilds `test/shopper-cases.json`; the `shopper-cases` set in the model exam.
 - Never print or commit keys, passwords or `~/.config/prestige-logs/logs_key.pem`.
 
 ## Committing and deploying
